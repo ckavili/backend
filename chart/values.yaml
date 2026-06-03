@@ -7,6 +7,7 @@ summarization:
   temperature: 0.9
   max_tokens: 4096
   mlflow_prompt: summarization
+  # api_key: "sk-..." # Optional: API key for authenticated endpoints (e.g. LiteMaaS)
 
 socratic-tutor:
   enabled: false

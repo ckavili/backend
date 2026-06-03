@@ -125,13 +125,21 @@ if os.path.exists(config_path):
     with open(config_path, 'r') as f:
         config = yaml.safe_load(f)
 
+    def _resolve_api_key(feature: str) -> str:
+        key = config.get(feature, {}).get("api_key", "")
+        if key:
+            return key
+        return os.getenv("OPENAI_API_KEY", "no-key-required")
+
     _openai_clients = {}
     def get_openai_client(feature):
         endpoint = config[feature]["endpoint"]
-        if endpoint not in _openai_clients:
+        api_key = _resolve_api_key(feature)
+        cache_key = (endpoint, api_key)
+        if cache_key not in _openai_clients:
             base_url = endpoint if endpoint.endswith('/') else endpoint + '/'
-            _openai_clients[endpoint] = OpenAI(base_url=base_url, api_key="no-key-required")
-        return _openai_clients[endpoint]
+            _openai_clients[cache_key] = OpenAI(base_url=base_url, api_key=api_key)
+        return _openai_clients[cache_key]
 
     _llama_clients = {}
     def get_llama_client(feature):
@@ -275,7 +283,7 @@ if FEATURE_FLAGS.get("student-assistant", False):
     llm = ChatOpenAI(
         openai_api_base=config["student-assistant"]["endpoint"],
         model=config["student-assistant"]["model"],
-        openai_api_key="not-needed",
+        openai_api_key=_resolve_api_key("student-assistant"),
         use_responses_api=True,
         temperature=config["student-assistant"].get("temperature", 0.1)
     )
