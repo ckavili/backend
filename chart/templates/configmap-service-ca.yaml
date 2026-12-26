@@ -1,10 +1,10 @@
 ---
 # OpenShift injects the cluster service CA into this ConfigMap so the backend
 # can verify TLS on in-cluster *.svc endpoints (e.g. KServe model servers).
+# No `data` field on purpose: the injected key would otherwise show as drift in Argo CD.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: canopy-backend-service-ca
   annotations:
     service.beta.openshift.io/inject-cabundle: "true"
-data: {}
