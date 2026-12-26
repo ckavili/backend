@@ -75,7 +75,7 @@ Each feature declares its own `endpoint` — the OpenAI-compatible URL of the mo
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `shields.enabled` | Enable input/output moderation | `false` |
-| `shields.endpoint` | LLaMA Stack endpoint URL | `http://llama-stack-service:8321` |
+| `shields.endpoint` | NeMo Guardrails endpoint URL | `http://canopy-guardrails/v1` |
 | `shields.input_shields` | Shield names for input moderation | `[]` |
 | `shields.output_shields` | Shield names for output moderation | `[]` |
 | `shields.check_interval` | Interval for shield checks | `50` |
@@ -85,7 +85,7 @@ Each feature declares its own `endpoint` — the OpenAI-compatible URL of the mo
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `student-assistant.enabled` | Enable student assistant | `false` |
-| `student-assistant.endpoint` | LLaMA Stack endpoint URL | `http://llama-stack-service:8321/v1` |
+| `student-assistant.endpoint` | Model endpoint URL (needs tool calling) | `https://llama-32-kserve-workload-svc.ai501.svc.cluster.local:8000/v1` |
 | `student-assistant.model` | Model identifier | `llama32` |
 | `student-assistant.temperature` | Temperature for generation | `0.1` |
 | `student-assistant.vector_db_id` | Milvus collection (or alias) to search | `latest` |

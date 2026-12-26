@@ -1,4 +1,6 @@
+# Used when running the tool tests from the workbench (<USER_NAME>-canopy namespace).
+# The evals pipeline mounts its own config pointing at the test environment.
 student-assistant:
-  milvus_uri: "http://milvus-test:19530"
+  milvus_uri: "http://milvus:19530"
   vector_db_id: "latest"
   mcp_calendar_url: "http://canopy-mcp-calendar-mcp-server:8080/sse"

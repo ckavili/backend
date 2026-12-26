@@ -23,7 +23,6 @@ from langchain_core.tools import tool
 from langgraph.prebuilt import create_react_agent
 from langgraph.checkpoint.memory import MemorySaver
 import random
-import httpx
 import mlflow
 
 app = FastAPI(title="Canopy Backend API")
@@ -296,40 +295,51 @@ def create_student_tools(knowledge_base: KnowledgeBase):
     return [search_knowledge_base, find_professors_by_expertise]
 
 
-# Initialize student assistant agent if enabled
-agent = None
-if FEATURE_FLAGS.get("student-assistant", False):
-    from datetime import datetime
-    # Create tools using factory function
-    student_tools = create_student_tools(get_knowledge_base("student-assistant"))
+# Student assistant agent (LangGraph ReAct agent)
+#
+# The LLM is called through the standard OpenAI-compatible Chat Completions API
+# (vLLM tool calling). The calendar tools come from the MCP server: the MCP
+# adapter discovers them and turns each one into a regular LangChain tool.
+# The agent is built on first use, so the backend still starts if the MCP
+# server isn't reachable yet.
+_student_agent = None
+_student_agent_lock = threading.Lock()
 
-    tools = student_tools + [
-        {
-            "type": "mcp",
-            "server_label": "canopy-calendar",
-            "server_url": config["student-assistant"].get("mcp_calendar_url", "http://canopy-mcp-calendar-mcp-server:8080/sse"),
-            "require_approval": "never",
-        }
-    ]
 
-    llm = ChatOpenAI(
-        openai_api_base=config["student-assistant"]["endpoint"],
-        model=config["student-assistant"]["model"],
-        openai_api_key="not-needed",
-        use_responses_api=True,
-        temperature=config["student-assistant"].get("temperature", 0.1)
-    )
+def get_student_agent():
+    global _student_agent
+    with _student_agent_lock:
+        if _student_agent is None:
+            from datetime import datetime  # used by the prompt template below
+            from langchain_mcp_adapters.client import MultiServerMCPClient
 
-    # Evaluate the prompt as an f-string to execute any Python expressions in {}
-    prompt_template = get_mlflow_prompt("student-assistant")
-    formatted_prompt = eval(f'f"""{prompt_template}"""')
+            assistant_config = config["student-assistant"]
+            mcp_client = MultiServerMCPClient({
+                "canopy-calendar": {
+                    "url": assistant_config.get("mcp_calendar_url", "http://canopy-mcp-calendar-mcp-server:8080/sse"),
+                    "transport": "sse",
+                },
+            })
+            mcp_tools = asyncio.run(mcp_client.get_tools())
 
-    agent = create_react_agent(
-        llm,
-        tools,
-        prompt=formatted_prompt,
-        checkpointer=MemorySaver()
-    )
+            llm = ChatOpenAI(
+                openai_api_base=assistant_config["endpoint"],
+                model=assistant_config["model"],
+                openai_api_key="not-needed",
+                temperature=assistant_config.get("temperature", 0.1),
+            )
+
+            # Evaluate the prompt as an f-string to execute any Python expressions in {}
+            prompt_template = get_mlflow_prompt("student-assistant")
+            formatted_prompt = eval(f'f"""{prompt_template}"""')
+
+            _student_agent = create_react_agent(
+                llm,
+                create_student_tools(get_knowledge_base("student-assistant")) + mcp_tools,
+                prompt=formatted_prompt,
+                checkpointer=MemorySaver(),
+            )
+        return _student_agent
 
 class PromptRequest(BaseModel):
     prompt: str
@@ -590,46 +600,18 @@ async def summarization_chat(request: ChatRequest, raw_request: Request):
             trace_id_holder.append(trace_id)
         mlflow.update_current_trace(metadata={"mlflow.trace.session": session_id})
 
-        nemo_endpoint = config["shields"]["endpoint"].rstrip("/")
-        guardrail_config = config["shields"]["config"]
+        # NeMo Guardrails exposes an OpenAI-compatible API: it runs the input rails,
+        # calls the LLM itself, then runs the output rails on the response.
+        # When a rail fires, NeMo returns its refusal message as normal content.
         full_response = ""
-
         try:
-            check_resp = httpx.post(
-                f"{nemo_endpoint}/guardrail/checks",
-                json={"model": config["shields"]["model"], "messages": messages},
-                timeout=30.0,
-            )
-            check_resp.raise_for_status()
-            result = check_resp.json()
-        except Exception as e:
-            q.put(f"data: {json.dumps({'error': f'Guardrail check failed: {str(e)}'})}\n\n")
-            return full_response
-
-        if result.get("status") == "blocked":
-            activated = result.get("guardrails_data", {}).get("log", {}).get("activated_rails", [])
-            rail_name = activated[0] if activated else ""
-            _RAIL_MESSAGES = {
-                "check language": "🌐 Please use English only. I can only respond to questions in English.",
-                "regex check input": "🚫 I'm sorry, that topic is outside the scope of what I can help with. If you have an academic question or need help with your studies at Redwood Digital University, I'm happy to assist! 🎓",
-                "regex check output": "⚠️ I'm not able to provide information on that topic. Let me know if there's something else I can help you with! 📚",
-                "detect sensitive data on input": "🔒 Sensitive personal information detected. For your privacy, I cannot process messages containing personal data.",
-                "detect sensitive data on output": "🔒 Sensitive personal information detected. For your privacy, I cannot process messages containing personal data.",
-                "hf classifier check input": "🚫 Inappropriate content detected. Please keep your messages respectful and professional.",
-                "hf classifier check output": "😔 I cannot provide that response as it may contain inappropriate content. Please rephrase your question.",
-                "self check input": "🤔 I'm sorry, I'm not able to help with that request. If you have an academic question or need help with your studies at Redwood Digital University, I'm happy to assist! 🎓",
-            }
-            refusal = _RAIL_MESSAGES.get(rail_name, "🤔 I'm sorry, I'm not able to help with that request.")
-            q.put(f"data: {json.dumps({'delta': refusal})}\n\n")
-            return refusal
-
-        try:
-            response = get_openai_client("summarization").chat.completions.create(
-                model=model,
+            response = get_openai_client("shields").chat.completions.create(
+                model=config["shields"]["model"],
                 messages=messages,
                 max_tokens=max_tokens,
                 temperature=temperature,
                 stream=True,
+                extra_body={"guardrails": {"config_id": config["shields"]["config"]}},
             )
             for chunk in response:
                 if hasattr(chunk, "choices") and chunk.choices:
@@ -638,8 +620,11 @@ async def summarization_chat(request: ChatRequest, raw_request: Request):
                         full_response += delta.content
                         q.put(f"data: {json.dumps({'delta': delta.content})}\n\n")
         except Exception as e:
-            q.put(f"data: {json.dumps({'error': str(e)})}\n\n")
+            q.put(f"data: {json.dumps({'error': f'Guardrails request failed: {str(e)}'})}\n\n")
 
+        detector, _ = _detect_refusal(full_response)
+        if detector:
+            mlflow.update_current_trace(tags={"guardrail": detector})
         return full_response
 
     mlflow.set_experiment("summarization")
@@ -854,8 +839,10 @@ async def student_assistant_chat(request: PromptRequest, raw_request: Request):
     if not FEATURE_FLAGS.get("student-assistant", False):
         raise HTTPException(status_code=404, detail="Student assistant feature is not enabled")
 
-    if not agent:
-        raise HTTPException(status_code=500, detail="Student assistant not initialized")
+    try:
+        agent = await asyncio.to_thread(get_student_agent)
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Student assistant could not be initialized: {e}")
 
     session_id = raw_request.headers.get("x-session-id")
     q = queue.Queue()
@@ -876,7 +863,8 @@ async def student_assistant_chat(request: PromptRequest, raw_request: Request):
                     metadata={"mlflow.trace.session": thread_id},
                 )
 
-                result = agent.invoke(inputs, config_params)
+                # MCP tools are async, so run the agent with ainvoke in this worker thread
+                result = asyncio.run(agent.ainvoke(inputs, config_params))
                 messages = result.get("messages", [])
 
                 # Send intermediate steps (tool calls and results) to frontend
