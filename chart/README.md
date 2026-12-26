@@ -34,7 +34,7 @@ helm upgrade canopy-backend ./chart
 
 ## Configuration
 
-Each feature declares its own `endpoint` — the URL of the model server (e.g. vLLM) or LLaMA Stack instance it connects to. This allows different features to target different backends independently.
+Each feature declares its own `endpoint` — the OpenAI-compatible URL of the model server (e.g. vLLM) it connects to. This allows different features to target different backends independently.
 
 ### Global Parameters
 
@@ -60,11 +60,14 @@ Each feature declares its own `endpoint` — the URL of the model server (e.g. v
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `information-search.enabled` | Enable information search | `false` |
-| `information-search.endpoint` | LLaMA Stack endpoint URL | `http://llama-stack-service:8321/v1` |
+| `information-search.endpoint` | Model endpoint URL | `https://llama-32-kserve-workload-svc.ai501.svc.cluster.local:8000/v1` |
 | `information-search.model` | Model identifier | `llama32` |
 | `information-search.temperature` | Temperature for generation | `0.7` |
 | `information-search.max_tokens` | Max tokens for generation | `4096` |
-| `information-search.vector_db_id` | Vector database identifier | `latest` |
+| `information-search.milvus_uri` | Milvus vector database URI | `http://milvus-test:19530` |
+| `information-search.vector_db_id` | Milvus collection (or alias) to search | `latest` |
+| `information-search.embedding_endpoint` | Embedding model endpoint URL | `https://all-minilm-l6-v2-kserve-workload-svc.ai501.svc.cluster.local:8000/v1` |
+| `information-search.embedding_model` | Embedding model name | `all-minilm-l6-v2` |
 | `information-search.mlflow_prompt` | MLflow prompt registry name | `information-search` |
 
 ### Shields
@@ -85,7 +88,8 @@ Each feature declares its own `endpoint` — the URL of the model server (e.g. v
 | `student-assistant.endpoint` | LLaMA Stack endpoint URL | `http://llama-stack-service:8321/v1` |
 | `student-assistant.model` | Model identifier | `llama32` |
 | `student-assistant.temperature` | Temperature for generation | `0.1` |
-| `student-assistant.vector_db_id` | Vector database identifier | `latest` |
+| `student-assistant.vector_db_id` | Milvus collection (or alias) to search | `latest` |
+| `student-assistant.milvus_uri` | Milvus vector database URI | `information-search.milvus_uri` |
 | `student-assistant.mcp_calendar_url` | MCP calendar server URL | `http://canopy-mcp-calendar-mcp-server:8080/sse` |
 | `student-assistant.mlflow_prompt` | MLflow prompt registry name | `student-assistant` |
 
@@ -153,7 +157,7 @@ feedback:
   enabled: true
 ```
 
-### Adding Llama Stack features
+### Adding RAG (information search)
 
 ```yaml
 # custom-values.yaml
@@ -167,17 +171,11 @@ summarization:
 
 information-search:
   enabled: true
-  endpoint: "http://llama-stack-service:8321/v1"
+  endpoint: "https://llama-32-kserve-workload-svc.ai501.svc.cluster.local:8000/v1"
   model: llama32
+  milvus_uri: "http://milvus-test:19530"
   vector_db_id: latest
   mlflow_prompt: information-search
-
-student-assistant:
-  enabled: true
-  endpoint: "http://llama-stack-service:8321/v1"
-  model: llama32
-  vector_db_id: latest
-  mlflow_prompt: student-assistant
 
 feedback:
   enabled: true

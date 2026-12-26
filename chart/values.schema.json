@@ -6,11 +6,10 @@
   "definitions": {
     "endpoint": {
       "type": "string",
-      "description": "Base URL for the model or LLaMA Stack endpoint this feature connects to",
+      "description": "Base URL (OpenAI-compatible) of the model or service this feature connects to",
       "pattern": "^https?://[^\\s]+$",
       "examples": [
-        "http://llama-32-predictor:80/v1",
-        "http://llama-stack-service:8321/v1"
+        "https://llama-32-kserve-workload-svc.ai501.svc.cluster.local:8000/v1"
       ]
     }
   },
@@ -122,13 +121,28 @@
         },
         "vector_db_id": {
           "type": "string",
-          "description": "Vector database identifier to use for information search",
+          "description": "Milvus collection (or alias) to use for information search",
           "minLength": 1,
           "examples": [
             "latest",
             "v1.0",
             "production"
           ]
+        },
+        "milvus_uri": {
+          "type": "string",
+          "description": "URI of the Milvus vector database holding the documents",
+          "examples": ["http://milvus-test:19530"]
+        },
+        "embedding_endpoint": {
+          "type": "string",
+          "description": "OpenAI-compatible endpoint serving the embedding model (defaults to the shared all-minilm-l6-v2 in ai501)",
+          "examples": ["https://all-minilm-l6-v2-kserve-workload-svc.ai501.svc.cluster.local:8000/v1"]
+        },
+        "embedding_model": {
+          "type": "string",
+          "description": "Embedding model name (must match the model used by the ingestion pipeline)",
+          "default": "all-minilm-l6-v2"
         },
         "repo_url": {
           "type": "string",
@@ -140,7 +154,9 @@
         "properties": { "enabled": { "const": true } }
       },
       "then": {
-        "required": ["endpoint", "model", "mlflow_prompt"]
+        "required": ["endpoint", "model", "mlflow_prompt",
+            "milvus_uri"
+          ]
       },
       "additionalProperties": false
     },
@@ -207,13 +223,28 @@
         },
         "vector_db_id": {
           "type": "string",
-          "description": "Vector database identifier to use for knowledge base search",
+          "description": "Milvus collection (or alias) to use for knowledge base search",
           "minLength": 1,
           "examples": [
             "latest",
             "v1.0",
             "production"
           ]
+        },
+        "milvus_uri": {
+          "type": "string",
+          "description": "URI of the Milvus vector database holding the documents",
+          "examples": ["http://milvus-test:19530"]
+        },
+        "embedding_endpoint": {
+          "type": "string",
+          "description": "OpenAI-compatible endpoint serving the embedding model (defaults to the shared all-minilm-l6-v2 in ai501)",
+          "examples": ["https://all-minilm-l6-v2-kserve-workload-svc.ai501.svc.cluster.local:8000/v1"]
+        },
+        "embedding_model": {
+          "type": "string",
+          "description": "Embedding model name (must match the model used by the ingestion pipeline)",
+          "default": "all-minilm-l6-v2"
         },
         "mcp_calendar_url": {
           "type": "string",

@@ -20,48 +20,36 @@ from kfp.dsl import (
     Artifact
 )
 
+
 # =============================================================================
 # COMPONENT 1: DOCUMENT INTELLIGENCE SETUP
 # =============================================================================
 
-@component(
-    base_image='python:3.11',
-    packages_to_install=[
-        'llama_stack_client',
-        'fire',
-        'requests'
-    ]
-)
+@component(base_image='python:3.12')
 def docling_setup_component(
     embedding_model: str,
     embedding_dimension: int,
+    embedding_endpoint: str,
     chunk_size_tokens: int,
-    vector_provider: str,
     docling_service: str,
     processing_timeout: int,
-    llama_stack_url: str,
-    model_id: str,
-    temperature: float,
-    max_tokens: int,
+    milvus_uri: str,
     vector_db_id: str,
     vector_db_alias: Optional[str] = None
 ) -> NamedTuple("SetupOutput", [("setup_config", Dict[str, Any])]):
     """
-    Initialize the Document Intelligence RAG system with LlamaStack client and model configuration.
+    Collect the configuration for one environment (test or prod) of the RAG system.
 
     Args:
-        embedding_model: Sentence transformer model for text embeddings
+        embedding_model: Name of the embedding model served by the embedding endpoint
         embedding_dimension: Vector dimensions (must match the embedding model)
-        chunk_size_tokens: Optimal chunk size for academic content processing
-        vector_provider: Vector database backend provider (e.g., "milvus")
+        embedding_endpoint: OpenAI-compatible endpoint serving the embedding model
+        chunk_size_tokens: Chunk size (in words) used to split documents
         docling_service: URL of the Docling document processing service
         processing_timeout: Timeout in seconds for complex document processing
-        llama_stack_url: URL of the LlamaStack service
-        model_id: Model identifier for text generation
-        temperature: Sampling temperature (0.0 = deterministic)
-        max_tokens: Maximum tokens for model responses
-        vector_db_id: Vector database identifier (used by Canopy backend for queries)
-        vector_db_alias: Optional alias for the vector database (e.g., "latest")
+        milvus_uri: URI of the Milvus vector database for this environment
+        vector_db_id: Milvus collection name (used by Canopy backend for queries)
+        vector_db_alias: Optional alias pointing to this collection (e.g., "latest")
 
     Returns:
         NamedTuple containing setup configuration for downstream components
@@ -71,66 +59,35 @@ def docling_setup_component(
 
     print("Initializing Document Intelligence RAG System")
     print("=" * 60)
-    
-    # LlamaStack configuration
-    base_url = llama_stack_url
-    
-    # Model configuration
-    model_config = {
-        "model_id": model_id,
-        "temperature": temperature,
-        "max_tokens": max_tokens,
-        "stream": True
-    }
-    
-    # Configure sampling strategy for consistent, factual document analysis
-    if model_config["temperature"] > 0.0:
-        sampling_strategy = {
-            "type": "top_p", 
-            "temperature": model_config["temperature"], 
-            "top_p": 0.95
-        }
-    else:
-        sampling_strategy = {"type": "greedy"}    # Deterministic for factual analysis
-    
-    # Package parameters for LlamaStack inference API
-    sampling_params = {
-        "strategy": sampling_strategy,
-        "max_tokens": model_config["max_tokens"],
-    }
-    
+
     # Document intelligence configuration
     document_intelligence_config = {
-        "embedding_model": embedding_model,       # Sentence transformer for embeddings
+        "embedding_model": embedding_model,         # Embedding model served in the cluster
         "embedding_dimension": embedding_dimension, # Vector dimensions (must match model)
-        "chunk_size_tokens": chunk_size_tokens,   # Optimal chunk size for academic content
-        "vector_provider": vector_provider,       # Use Milvus as vector store backend
-        "docling_service": docling_service,       # Docling document processing service URL
-        "processing_timeout": processing_timeout  # Timeout for complex documents
+        "embedding_endpoint": embedding_endpoint,   # OpenAI-compatible /v1/embeddings endpoint
+        "chunk_size_tokens": chunk_size_tokens,     # Chunk size for academic content
+        "docling_service": docling_service,         # Docling document processing service URL
+        "processing_timeout": processing_timeout    # Timeout for complex documents
     }
-    
+
     # Combine all configuration
     setup_config = {
-        "base_url": base_url,
-        "model_config": model_config,
-        "sampling_params": sampling_params,
+        "milvus_uri": milvus_uri,
         "document_intelligence": document_intelligence_config,
-        "vector_db_id": vector_db_id,  # Configurable vector database identifier
+        "vector_db_id": vector_db_id,       # Milvus collection name
         "vector_db_alias": vector_db_alias  # Optional alias (e.g., "latest")
     }
-    
+
     print(f"Document Intelligence Setup Complete:")
-    print(f"  - LlamaStack URL: {base_url}")
-    print(f"  - Model: {model_config['model_id']}")
-    print(f"  - Strategy: {sampling_strategy['type']}")
-    print(f"  - Max Tokens: {model_config['max_tokens']}")
-    print(f"  - Embedding Model: {document_intelligence_config['embedding_model']}")
-    print(f"  - Vector Database ID: {setup_config['vector_db_id']}")
+    print(f"  - Milvus URI: {milvus_uri}")
+    print(f"  - Embedding Model: {embedding_model} ({embedding_dimension}D)")
+    print(f"  - Embedding Endpoint: {embedding_endpoint}")
+    print(f"  - Vector Database ID: {vector_db_id}")
     if vector_db_alias:
         print(f"  - Vector Database Alias: {vector_db_alias}")
-    print(f"  - Docling Service: {document_intelligence_config['docling_service']}")
+    print(f"  - Docling Service: {docling_service}")
     print("Ready for intelligent document processing!")
-    
+
     # Return configuration for downstream components
     SetupOutput = namedtuple("SetupOutput", ["setup_config"])
     return SetupOutput(setup_config=setup_config)
@@ -501,129 +458,85 @@ def batch_docling_processing_component(
 
 @component(
     base_image='python:3.12',
-    packages_to_install=['llama_stack_client==0.7.2', 'fire', 'requests']
+    packages_to_install=['pymilvus==2.5.18']
 )
 def vector_database_component(
     setup_config: Dict[str, Any]
 ) -> NamedTuple("VectorDBOutput", [("vector_db_status", Dict[str, Any]), ("vector_db_ids", List[str])]):
     """
-    Create and register vector database(s) optimized for document intelligence RAG operations.
-    If an alias is provided, creates two separate vector databases for redundancy.
+    Create a fresh Milvus collection for document intelligence RAG operations.
+
+    Each chunk is stored with its text, the document it came from and its embedding.
 
     Args:
         setup_config: Configuration from docling_setup_component
 
     Returns:
         NamedTuple containing:
-        - vector_db_status: Status information for the main database
-        - vector_db_ids: List of all created database IDs (for ingestion)
+        - vector_db_status: Status information for the collection
+        - vector_db_ids: List of created collection names (for ingestion)
     """
-    from llama_stack_client import LlamaStackClient
+    from pymilvus import MilvusClient, DataType
     from collections import namedtuple
-    
+
     print("Setting Up Vector Database for Document Intelligence")
     print("=" * 60)
-    
-    # Extract configuration
-    base_url = setup_config["base_url"]
+
+    milvus_uri = setup_config["milvus_uri"]
     vector_db_id = setup_config["vector_db_id"]
-    vector_db_alias = setup_config.get("vector_db_alias")
     doc_intel_config = setup_config["document_intelligence"]
 
-    # Initialize LlamaStack client
-    print(f"Connecting to LlamaStack: {base_url}")
-    client = LlamaStackClient(
-        base_url=base_url,
-        provider_data=None  # No additional provider configuration needed
-    )
+    print(f"Connecting to Milvus: {milvus_uri}")
+    client = MilvusClient(uri=milvus_uri)
 
-    print(f"LlamaStack client connected successfully")
-
-    # Register vector database for document intelligence
-    print(f"Registering vector database for document intelligence...")
-    print(f"  - Database ID: {vector_db_id}")
+    print(f"Creating collection for document intelligence...")
+    print(f"  - Collection: {vector_db_id}")
     print(f"  - Embedding Model: {doc_intel_config['embedding_model']}")
     print(f"  - Vector Dimensions: {doc_intel_config['embedding_dimension']}")
-    print(f"  - Provider: {doc_intel_config['vector_provider']}")
-    if vector_db_alias:
-        print(f"  - Alias: {vector_db_alias}")
 
     try:
-        # Check if vector database already exists
-        print(f"Checking if vector database '{vector_db_id}' already exists...")
-        try:
-            existing_dbs = client.vector_dbs.list()
-            print(f"Existing vector databases: {existing_dbs}")
-            # If the DB already exists, we might get a conflict error on registration
-            # In that case, we should treat it as success
-        except Exception as list_error:
-            print(f"Warning: Could not list existing vector databases: {list_error}")
+        # Every run ingests ALL documents in the bucket, so start from an empty collection
+        if client.has_collection(vector_db_id):
+            print(f"Collection '{vector_db_id}' already exists, dropping it to re-ingest")
+            # Milvus won't drop a collection that still has aliases (e.g. "latest")
+            for alias in client.list_aliases(collection_name=vector_db_id).get("aliases", []):
+                print(f"  - Releasing alias '{alias}' (it is set again after ingestion)")
+                client.drop_alias(alias=alias)
+            client.drop_collection(vector_db_id)
 
-        # Register the vector database with enhanced configuration for document intelligence
-        vs = client.vector_stores.create(
-            name=vector_db_id,
-            extra_body={
-                "embedding_model": doc_intel_config["embedding_model"],
-                "embedding_dimension": doc_intel_config["embedding_dimension"],
-                "provider_id": doc_intel_config["vector_provider"],
-                "vector_db_id": vector_db_id
-            }
+        schema = client.create_schema(auto_id=True, enable_dynamic_field=False)
+        schema.add_field("id", DataType.INT64, is_primary=True)
+        schema.add_field("text", DataType.VARCHAR, max_length=65535)
+        schema.add_field("source", DataType.VARCHAR, max_length=1024)
+        schema.add_field("embedding", DataType.FLOAT_VECTOR, dim=doc_intel_config["embedding_dimension"])
+
+        index_params = client.prepare_index_params()
+        index_params.add_index(field_name="embedding", index_type="AUTOINDEX", metric_type="COSINE")
+
+        client.create_collection(
+            collection_name=vector_db_id,
+            schema=schema,
+            index_params=index_params,
+            consistency_level="Strong"
         )
+        print(f"Collection '{vector_db_id}' created successfully!")
+        print(f"Existing collections: {client.list_collections()}")
 
-        print(f"Vector database registered successfully with id {vs.id}!")
-
-        # Track all created database IDs
-        created_db_ids = [vs.id]
-
-        # Create additional vector database with alias name if provided
-        # This creates a completely separate database (not an alias)
-        if vector_db_alias:
-            print(f"\nCreating additional vector database '{vector_db_alias}'...")
-            print(f"Note: This creates a separate database, not an alias")
-            try:
-                client.vector_stores.create(
-                    name=vector_db_alias,
-                    extra_body={
-                        "embedding_model": doc_intel_config["embedding_model"],
-                        "embedding_dimension": doc_intel_config["embedding_dimension"],
-                        "provider_id": doc_intel_config["vector_provider"],
-                        "vector_db_id": vector_db_alias
-                    }
-                )
-                print(f"Additional database '{vector_db_alias}' registered successfully!")
-                created_db_ids.append(vector_db_alias)
-                print(f"Documents will be ingested into BOTH databases")
-            except Exception as alias_error:
-                print(f"Warning: Failed to register additional database '{vector_db_alias}': {alias_error}")
-                print("Continuing with main vector database only...")
-
-        # Prepare status response
         vector_db_status = {
             "status": "success",
-            "vector_db_id": vs.id,
+            "vector_db_id": vector_db_id,
             "embedding_model": doc_intel_config["embedding_model"],
             "embedding_dimension": doc_intel_config["embedding_dimension"],
-            "provider": doc_intel_config["vector_provider"],
-            "capabilities": [
-                "semantic_search",
-                "enhanced_metadata",
-                "document_intelligence",
-                "complex_chunking"
-            ],
+            "provider": "milvus",
             "ready_for_ingestion": True,
-            "all_db_ids": created_db_ids  # List of all created databases
         }
 
-        print(f"\nVector database setup complete!")
-        print(f"Created {len(created_db_ids)} database(s): {created_db_ids}")
-        print(f"Ready for Docling-processed content ingestion!")
-
         VectorDBOutput = namedtuple("VectorDBOutput", ["vector_db_status", "vector_db_ids"])
-        return VectorDBOutput(vector_db_status=vector_db_status, vector_db_ids=created_db_ids)
-        
+        return VectorDBOutput(vector_db_status=vector_db_status, vector_db_ids=[vector_db_id])
+
     except Exception as e:
-        print(f"Vector database registration failed: {e}")
-        print("Check LlamaStack service and Milvus backend availability")
+        print(f"Vector database creation failed: {e}")
+        print("Check that Milvus is running and reachable")
         raise
 
 # =============================================================================
@@ -632,7 +545,7 @@ def vector_database_component(
 
 @component(
     base_image='python:3.12',
-    packages_to_install=['llama_stack_client==0.7.2', 'fire', 'requests']
+    packages_to_install=['pymilvus==2.5.18', 'requests']
 )
 def batch_document_ingestion_component(
     setup_config: Dict[str, Any],
@@ -644,8 +557,8 @@ def batch_document_ingestion_component(
     vector_db_ids: List[str]
 ) -> NamedTuple("BatchIngestionOutput", [("ingestion_results", Dict[str, Any])]):
     """
-    Ingest multiple intelligently-processed documents into the RAG system.
-    If multiple vector database IDs are provided, ingests into all of them.
+    Chunk, embed and store intelligently-processed documents in Milvus.
+    If an alias is configured (e.g. "latest"), point it at the new collection afterwards.
 
     Args:
         setup_config: Configuration from docling_setup_component
@@ -654,14 +567,15 @@ def batch_document_ingestion_component(
         processed_count: Number of processed files
         bucket_name: S3 bucket name (used for source identification)
         vector_db_status: Status from vector_database_component
-        vector_db_ids: List of vector database IDs to ingest into
+        vector_db_ids: List of collection names to ingest into
 
     Returns:
         NamedTuple containing batch ingestion results
     """
-    from llama_stack_client import LlamaStackClient
+    from pymilvus import MilvusClient
     from collections import namedtuple
     import os
+    import requests
 
     print("Starting Batch Document Intelligence Ingestion")
     print("=" * 60)
@@ -683,65 +597,72 @@ def batch_document_ingestion_component(
         })
 
     # Extract configuration
-    base_url = setup_config["base_url"]
+    milvus_uri = setup_config["milvus_uri"]
+    vector_db_alias = setup_config.get("vector_db_alias")
     doc_intel_config = setup_config["document_intelligence"]
     chunk_size = doc_intel_config["chunk_size_tokens"]
+    chunk_overlap = 50
+    embedding_endpoint = doc_intel_config["embedding_endpoint"].rstrip("/")
+    embedding_model = doc_intel_config["embedding_model"]
 
-    # Use provided vector_db_ids list, or fallback to main DB ID from config
-    if not vector_db_ids or len(vector_db_ids) == 0:
+    if not vector_db_ids:
         vector_db_ids = [setup_config["vector_db_id"]]
 
-    print(f"LlamaStack URL: {base_url}")
-    print(f"Vector Database IDs: {vector_db_ids}")
+    print(f"Milvus URI: {milvus_uri}")
+    print(f"Collections: {vector_db_ids}")
     print(f"Documents to ingest: {processed_count}")
-    print(f"Chunk Size: {chunk_size} tokens")
-    print(f"Will ingest into {len(vector_db_ids)} database(s)")
+    print(f"Chunk Size: {chunk_size} words ({chunk_overlap} overlap)")
+    print(f"Embedding: {embedding_model} @ {embedding_endpoint}")
     print("=" * 60)
 
-    # Initialize LlamaStack client
-    client = LlamaStackClient(
-        base_url=base_url,
-        provider_data=None
-    )
+    # The embedding model is served over HTTPS with an OpenShift service CA certificate
+    service_ca = "/var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt"
+    verify = service_ca if os.path.exists(service_ca) else True
 
-    from io import BytesIO
+    def chunk_text(text, size, overlap):
+        """Split text into overlapping word-level chunks (same as the RAG notebooks)."""
+        words = text.split()
+        step = size - overlap
+        return [" ".join(words[i:i + size]) for i in range(0, len(words), step) if words[i:i + size]]
 
-    uploaded_file_ids = []
+    def embed(texts):
+        response = requests.post(
+            f"{embedding_endpoint}/embeddings",
+            json={
+                "model": embedding_model,
+                "input": texts,
+                "truncate_prompt_tokens": -1,  # cut each chunk to the model's max input length
+            },
+            verify=verify,
+            timeout=300,
+        )
+        response.raise_for_status()
+        return [item["embedding"] for item in sorted(response.json()["data"], key=lambda d: d["index"])]
+
+    # Chunk and embed every processed document
+    rows = []
     successful_reads = 0
-
-    # Upload all processed files to llama stack files API
     for idx, content_file_path in enumerate(processed_files, 1):
-        print(f"\nReading processed file {idx}/{processed_count}: {content_file_path}")
-
+        print(f"\nProcessing file {idx}/{processed_count}: {content_file_path}")
         try:
             with open(content_file_path, 'r', encoding='utf-8') as f:
                 processed_content = f.read()
-
-            print(f"  [OK] Read {len(processed_content)} characters")
-
             original_key = original_keys[idx - 1] if idx <= len(original_keys) else f"unknown_{idx}"
-            print(f"  - Original source: {original_key}")
+            print(f"  - Original source: {original_key} ({len(processed_content)} characters)")
 
-            file_content = BytesIO(processed_content.encode('utf-8'))
-            file_content.name = f"doc_{idx}.txt"
-
-            uploaded_file = client.files.create(
-                file=file_content,
-                purpose="assistants"
-            )
-            uploaded_file_ids.append(uploaded_file.id)
-            print(f"  [OK] Uploaded as file ID: {uploaded_file.id}")
+            chunks = chunk_text(processed_content, chunk_size, chunk_overlap)
+            for start in range(0, len(chunks), 32):
+                batch = chunks[start:start + 32]
+                for text, vector in zip(batch, embed(batch)):
+                    rows.append({"text": text, "source": f"{bucket_name}/{original_key}", "embedding": vector})
+            print(f"  [OK] {len(chunks)} chunks embedded")
             successful_reads += 1
-
-        except FileNotFoundError:
-            print(f"  [FAILED] File not found: {content_file_path}")
-            continue
         except Exception as e:
-            print(f"  [FAILED] Error uploading file: {e}")
+            print(f"  [FAILED] {e}")
             continue
 
     if successful_reads == 0:
-        error_msg = "No documents could be uploaded for ingestion"
+        error_msg = "No documents could be embedded for ingestion"
         print(error_msg)
         BatchIngestionOutput = namedtuple("BatchIngestionOutput", ["ingestion_results"])
         return BatchIngestionOutput(ingestion_results={
@@ -751,64 +672,58 @@ def batch_document_ingestion_component(
             "ready_for_queries": False
         })
 
-    print("\n" + "=" * 60)
-    print(f"Attaching {successful_reads} files into {len(vector_db_ids)} vector database(s)...")
-    print(f"  - Chunk Size: {chunk_size} tokens")
-
-    # Attach uploaded files to each vector database
+    # Insert into each collection
+    client = MilvusClient(uri=milvus_uri)
     ingestion_errors = []
     successfully_ingested_dbs = []
 
     for vector_db_id in vector_db_ids:
-        print(f"\n--- Ingesting into database: {vector_db_id} ---")
+        print(f"\n--- Ingesting {len(rows)} chunks into collection: {vector_db_id} ---")
         try:
-            for file_id in uploaded_file_ids:
-                client.vector_stores.files.create(
-                    vector_store_id=vector_db_id,
-                    file_id=file_id,
-                    chunking_strategy={
-                        "type": "static",
-                        "static": {
-                            "max_chunk_size_tokens": chunk_size,
-                            "chunk_overlap_tokens": 50
-                        }
-                    }
-                )
+            client.insert(collection_name=vector_db_id, data=rows)
+            client.flush(collection_name=vector_db_id)
+            client.load_collection(collection_name=vector_db_id)
             print(f"[OK] Successfully ingested {successful_reads} documents into '{vector_db_id}'")
             successfully_ingested_dbs.append(vector_db_id)
-
         except Exception as e:
             error_msg = f"Failed to ingest into '{vector_db_id}': {e}"
             print(f"[FAILED] {error_msg}")
             ingestion_errors.append({"vector_db_id": vector_db_id, "error": str(e)})
 
+    # Point the alias (e.g. "latest") at the freshly ingested collection
+    if vector_db_alias and successfully_ingested_dbs:
+        target = successfully_ingested_dbs[0]
+        existing_aliases = client.list_aliases()
+        if vector_db_alias in existing_aliases.get("aliases", []):
+            client.alter_alias(collection_name=target, alias=vector_db_alias)
+        else:
+            client.create_alias(collection_name=target, alias=vector_db_alias)
+        print(f"[OK] Alias '{vector_db_alias}' now points to '{target}'")
+
     print("\n" + "=" * 60)
     print(f"Batch document ingestion complete!")
-    print(f"  - Successfully ingested: {successful_reads} documents")
-    print(f"  - Databases ingested into: {len(successfully_ingested_dbs)}/{len(vector_db_ids)}")
-    if successfully_ingested_dbs:
-        print(f"  - Successful databases: {successfully_ingested_dbs}")
+    print(f"  - Successfully ingested: {successful_reads} documents ({len(rows)} chunks)")
+    print(f"  - Collections ingested into: {len(successfully_ingested_dbs)}/{len(vector_db_ids)}")
     if ingestion_errors:
-        print(f"  - Failed databases: {[err['vector_db_id'] for err in ingestion_errors]}")
+        print(f"  - Failed collections: {[err['vector_db_id'] for err in ingestion_errors]}")
     print("=" * 60)
 
-    # Determine overall status
-    if len(successfully_ingested_dbs) > 0:
-        # At least one database succeeded
+    if successfully_ingested_dbs:
         ingestion_results = {
             "status": "success",
             "documents_ingested": successful_reads,
+            "chunks_ingested": len(rows),
             "total_processed": processed_count,
             "chunk_size_tokens": chunk_size,
             "vector_db_ids": successfully_ingested_dbs,
+            "vector_db_alias": vector_db_alias,
             "failed_db_ids": [err['vector_db_id'] for err in ingestion_errors],
             "ready_for_queries": True,
         }
     else:
-        # All databases failed
         ingestion_results = {
             "status": "error",
-            "error_message": f"Failed to ingest into all databases. Errors: {ingestion_errors}",
+            "error_message": f"Failed to ingest into all collections. Errors: {ingestion_errors}",
             "documents_ingested": 0,
             "ready_for_queries": False
         }
@@ -869,6 +784,7 @@ def pipeline_completion_component(
     CompletionOutput = namedtuple("CompletionOutput", ["completion_status"])
     return CompletionOutput(completion_status=completion_status)
 
+
 # =============================================================================
 # MAIN PIPELINE DEFINITION
 # =============================================================================
@@ -882,15 +798,12 @@ def document_intelligence_rag_pipeline(
     s3_bucket_name: str,
     embedding_model: str,
     embedding_dimension: int,
+    embedding_endpoint: str,
     chunk_size_tokens: int,
-    vector_provider: str,
     docling_service: str,
     processing_timeout: int,
-    llama_stack_url: str,
-    prod_llama_stack_url: str,
-    model_id: str,
-    temperature: float,
-    max_tokens: int,
+    milvus_uri: str,
+    prod_milvus_uri: str,
     vector_db_id: str,
     test_vector_db_alias: Optional[str] = None
 ):
@@ -898,11 +811,11 @@ def document_intelligence_rag_pipeline(
     Comprehensive Batch Document Intelligence RAG Pipeline with S3 Integration
 
     Pipeline Stages:
-    1. Setup: Initialize LlamaStack client and document intelligence configuration (Test & Prod)
+    1. Setup: Collect the configuration for the test and prod environments
     2. Batch Download: Download ALL documents from S3 bucket using credentials from secret
     3. Batch Processing: Process all downloaded documents using Docling's advanced analysis
-    4. Vector Database: Create and register vector databases (Test & Prod)
-    5. Batch Ingestion: Ingest ALL processed documents with enhanced metadata (Test & Prod)
+    4. Vector Database: Create a Milvus collection (Test & Prod)
+    5. Batch Ingestion: Chunk, embed and store ALL processed documents (Test & Prod)
 
     S3 Batch Integration:
     - ALL documents in the bucket are automatically downloaded
@@ -914,7 +827,7 @@ def document_intelligence_rag_pipeline(
     Batch Processing Features:
     - Downloads all files from specified S3 bucket
     - Processes each document through Docling in sequence
-    - Ingests all processed documents into vector database
+    - Embeds the chunks with the shared embedding model and stores them in Milvus
     - Handles failures gracefully - continues with remaining documents
     - Provides comprehensive summary of processing results
 
@@ -922,24 +835,21 @@ def document_intelligence_rag_pipeline(
         s3_secret_name: Name of Kubernetes secret containing S3 credentials
                           Secret must have keys: AWS_S3_ENDPOINT, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
         s3_bucket_name: S3 bucket name containing ALL documents to process
-        embedding_model: Sentence transformer model for text embeddings
+        embedding_model: Name of the embedding model served by the embedding endpoint
         embedding_dimension: Vector dimensions (must match the embedding model)
-        chunk_size_tokens: Optimal chunk size for academic content processing
-        vector_provider: Vector database backend provider (e.g., "milvus")
+        embedding_endpoint: OpenAI-compatible endpoint serving the embedding model
+        chunk_size_tokens: Chunk size (in words) used to split documents
         docling_service: URL of the Docling document processing service
         processing_timeout: Timeout in seconds per document for processing
-        llama_stack_url: URL of the test LlamaStack service
-        prod_llama_stack_url: URL of the production LlamaStack service
-        model_id: Model identifier for text generation
-        temperature: Sampling temperature (0.0 = deterministic)
-        max_tokens: Maximum tokens for model responses
-        vector_db_id: Vector database identifier (used by Canopy backend for queries)
-        test_vector_db_alias: Optional alias for the test vector database (e.g., "latest")
+        milvus_uri: URI of the test Milvus vector database
+        prod_milvus_uri: URI of the production Milvus vector database
+        vector_db_id: Milvus collection name (used by Canopy backend for queries)
+        test_vector_db_alias: Optional alias for the test collection (e.g., "latest")
 
     Returns:
         Complete pipeline execution with batch document intelligence capabilities demonstrated
     """
-    
+
     # Use existing PVC for content transfer
     pvc_name = "canopy-workspace-pvc"
 
@@ -947,14 +857,11 @@ def document_intelligence_rag_pipeline(
     setup_task = docling_setup_component(
         embedding_model=embedding_model,
         embedding_dimension=embedding_dimension,
+        embedding_endpoint=embedding_endpoint,
         chunk_size_tokens=chunk_size_tokens,
-        vector_provider=vector_provider,
         docling_service=docling_service,
         processing_timeout=processing_timeout,
-        llama_stack_url=llama_stack_url,
-        model_id=model_id,
-        temperature=temperature,
-        max_tokens=max_tokens,
+        milvus_uri=milvus_uri,
         vector_db_id=vector_db_id,
         vector_db_alias=test_vector_db_alias
     )
@@ -963,17 +870,15 @@ def document_intelligence_rag_pipeline(
     setup_task_prod = docling_setup_component(
         embedding_model=embedding_model,
         embedding_dimension=embedding_dimension,
+        embedding_endpoint=embedding_endpoint,
         chunk_size_tokens=chunk_size_tokens,
-        vector_provider=vector_provider,
         docling_service=docling_service,
         processing_timeout=processing_timeout,
-        llama_stack_url=prod_llama_stack_url,
-        model_id=model_id,
-        temperature=temperature,
-        max_tokens=max_tokens,
+        milvus_uri=prod_milvus_uri,
         vector_db_id=vector_db_id
     )
 
+    
     # STAGE 2: Batch Download - Download ALL documents from S3 bucket
     download_task = download_all_from_s3_component(
         bucket_name=s3_bucket_name
@@ -1023,7 +928,7 @@ def document_intelligence_rag_pipeline(
     # Dependencies automatically handled by output references
 
     # STAGE 5: Batch Document Ingestion - Test Environment
-    # Test environment ingests into BOTH databases if alias is provided
+    # Test environment also points the alias (e.g. "latest") at the new collection
     ingestion_task = batch_document_ingestion_component(
         setup_config=setup_task.outputs["setup_config"],
         processed_files=processing_task.outputs["processed_files"],
@@ -1042,7 +947,7 @@ def document_intelligence_rag_pipeline(
     )
 
     # STAGE 5b: Batch Document Ingestion - Prod Environment
-    # Prod environment ingests into single database only
+    # Prod environment gets the new collection only; promotion happens via GitOps
     ingestion_task_prod = batch_document_ingestion_component(
         setup_config=setup_task_prod.outputs["setup_config"],
         processed_files=processing_task.outputs["processed_files"],
@@ -1068,6 +973,7 @@ def document_intelligence_rag_pipeline(
     )
     # Dependencies automatically handled by output references
 
+
 # =============================================================================
 # PIPELINE EXECUTION
 # =============================================================================
@@ -1076,32 +982,29 @@ if __name__ == '__main__':
     """
     Execute the Document Intelligence RAG Pipeline
     """
-    
+
     # === Pipeline Configuration ===
     # Configure the pipeline with document intelligence optimized parameters
     arguments = {
-        "s3_secret_name": "documents", 
-        "s3_bucket_name": "documents",  
-        "embedding_model": "sentence-transformers/nomic-ai/nomic-embed-text-v1.5",
-        "embedding_dimension": 768,
+        "s3_secret_name": "documents",
+        "s3_bucket_name": "documents",
+        "embedding_model": "all-minilm-l6-v2",
+        "embedding_dimension": 384,
+        "embedding_endpoint": "https://all-minilm-l6-v2-kserve-workload-svc.ai501.svc.cluster.local:8000/v1",
         "chunk_size_tokens": 512,
-        "vector_provider": "milvus",
         "docling_service": "http://docling-v0-7-0-predictor.ai501.svc.cluster.local:5001",
         "processing_timeout": 180,
-        "llama_stack_url": "http://llama-stack-service:8321",
-        "prod_llama_stack_url": "http://llama-stack-service-prod:8321",  # Replace with actual prod endpoint
-        "model_id": "llama32",
-        "temperature": 0.0,
-        "max_tokens": 4096,
-        "vector_db_id": "docling_vector_db_genaiops",  # Vector database identifier for Canopy backend
-        "test_vector_db_alias": "latest"  # Alias for test environment vector database
+        "milvus_uri": "http://milvus-test:19530",       # We will update these values later
+        "prod_milvus_uri": "http://milvus-prod:19530",  # We will update these values later
+        "vector_db_id": "docling_vector_db_genaiops",  # Milvus collection used by Canopy backend
+        "test_vector_db_alias": "latest"  # Alias for the test collection
     }
 
     COMPILE = True
 
     if COMPILE:
         kfp.compiler.Compiler().compile(document_intelligence_rag_pipeline, 'document-intelligence-rag.yaml', pipeline_parameters=arguments)
-    else:        
+    else:
         # === Kubernetes Configuration ===
         # Get namespace and configure Kubeflow connection
         namespace_file_path = '/var/run/secrets/kubernetes.io/serviceaccount/namespace'
@@ -1118,7 +1021,7 @@ if __name__ == '__main__':
         ssl_ca_cert = '/var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt'
 
         print(f'Connecting to Data Science Pipelines: {kubeflow_endpoint}')
-        
+
         # Create Kubeflow client and execute pipeline
         client = kfp.Client(
             host=kubeflow_endpoint,
@@ -1133,18 +1036,16 @@ if __name__ == '__main__':
             experiment_name="document-intelligence-rag",
             enable_caching=False  # Disable caching for fresh document intelligence processing
         )
-        
+
         print("=" * 60)
         print("BATCH DOCUMENT INTELLIGENCE RAG PIPELINE SUBMITTED")
         print("=" * 60)
         print(f"S3 Bucket: {arguments['s3_bucket_name']} (ALL files will be processed)")
         print(f"Secret Name: {arguments['s3_secret_name']}")
         print(f"Experiment: document-intelligence-rag")
-        print(f"Model: sentence-transformers/nomic-ai/nomic-embed-text-v1.5 (768D)")
-        print(f"Chunk Size: {arguments['chunk_size_tokens']} tokens")
-        print(f"Vector DB: {arguments['vector_provider']}")
+        print(f"Model: {arguments['embedding_model']} ({arguments['embedding_dimension']}D)")
+        print(f"Chunk Size: {arguments['chunk_size_tokens']} words")
         print(f"Vector DB ID: {arguments['vector_db_id']}")
-        print(f"Docling Service: Active")
         print("=" * 60)
         print("Pipeline Stages:")
         print("  1. Setup (Test & Prod)")

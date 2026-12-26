@@ -8,8 +8,8 @@ from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from prometheus_client import make_asgi_app
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
-from llama_stack_client import LlamaStackClient
 from openai import OpenAI
+from pymilvus import MilvusClient
 from mlflow.entities import AssessmentSource, AssessmentSourceType
 import os
 import asyncio
@@ -119,6 +119,54 @@ def get_mlflow_prompt(feature, version_override=None):
             os.environ["MLFLOW_WORKSPACE"] = original_workspace
     return prompt.template
 
+# =============================================================================
+# Knowledge base (RAG retrieval)
+#
+# Documents are chunked, embedded and stored in Milvus by the doc ingestion
+# pipeline (rag-pipeline/kfp_pipeline.py). At query time we embed the question
+# with the same shared embedding model and ask Milvus for the closest chunks.
+# =============================================================================
+
+DEFAULT_EMBEDDING_ENDPOINT = "https://all-minilm-l6-v2-kserve-workload-svc.ai501.svc.cluster.local:8000/v1"
+DEFAULT_EMBEDDING_MODEL = "all-minilm-l6-v2"
+
+_milvus_clients: dict[str, MilvusClient] = {}
+_embedding_clients: dict[str, OpenAI] = {}
+
+
+class KnowledgeBase:
+    """Semantic search over a Milvus collection (or alias, e.g. "latest")."""
+
+    def __init__(self, milvus_uri: str, collection: str, embedding_endpoint: str, embedding_model: str):
+        self.collection = collection
+        self.embedding_model = embedding_model
+        if milvus_uri not in _milvus_clients:
+            _milvus_clients[milvus_uri] = MilvusClient(uri=milvus_uri)
+        self.milvus = _milvus_clients[milvus_uri]
+        if embedding_endpoint not in _embedding_clients:
+            _embedding_clients[embedding_endpoint] = OpenAI(base_url=embedding_endpoint, api_key="no-key-required")
+        self.embedder = _embedding_clients[embedding_endpoint]
+
+    def embed(self, text: str) -> list[float]:
+        response = self.embedder.embeddings.create(
+            model=self.embedding_model,
+            input=[text],
+            extra_body={"truncate_prompt_tokens": -1},  # cut to the model's max input length
+        )
+        return response.data[0].embedding
+
+    def search(self, query: str, limit: int = 5) -> list[str]:
+        """Return the text of the `limit` chunks closest to the query."""
+        results = self.milvus.search(
+            collection_name=self.collection,
+            data=[self.embed(query)],
+            limit=limit,
+            output_fields=["text"],
+            search_params={"metric_type": "COSINE"},
+        )
+        return [hit["entity"]["text"] for hit in results[0]]
+
+
 # Load configuration with fallback for testing
 config_path = os.getenv("CANOPY_CONFIG_PATH", "/canopy/canopy-config.yaml")
 if os.path.exists(config_path):
@@ -133,14 +181,19 @@ if os.path.exists(config_path):
             _openai_clients[endpoint] = OpenAI(base_url=base_url, api_key="no-key-required")
         return _openai_clients[endpoint]
 
-    _llama_clients = {}
-    def get_llama_client(feature):
-        endpoint = config[feature]["endpoint"]
-        if endpoint not in _llama_clients:
-            # LlamaStackClient adds /v1/ internally; strip it to avoid /v1/v1/ doubling
-            llama_base = endpoint.rstrip('/').removesuffix('/v1')
-            _llama_clients[endpoint] = LlamaStackClient(base_url=llama_base)
-        return _llama_clients[endpoint]
+    def get_knowledge_base(feature):
+        """Build the KnowledgeBase (embedding model + Milvus collection) for a feature."""
+        feature_config = config[feature]
+        # Features without their own Milvus settings share information-search's database
+        milvus_uri = feature_config.get("milvus_uri") or config.get("information-search", {}).get("milvus_uri")
+        if not milvus_uri:
+            raise ValueError(f"'{feature}' needs 'milvus_uri' (or information-search.milvus_uri) in canopy-config.yaml")
+        return KnowledgeBase(
+            milvus_uri=milvus_uri,
+            collection=feature_config.get("vector_db_id", "latest"),
+            embedding_endpoint=feature_config.get("embedding_endpoint", DEFAULT_EMBEDDING_ENDPOINT),
+            embedding_model=feature_config.get("embedding_model", DEFAULT_EMBEDDING_MODEL),
+        )
 
     # Feature flags configuration from environment variables
     FEATURE_FLAGS = {
@@ -159,7 +212,7 @@ else:
     # Fallback for testing - config will be loaded by tests
     config = None
     def get_openai_client(feature): return None
-    def get_llama_client(feature): return None
+    def get_knowledge_base(feature): return None
     FEATURE_FLAGS = {
         "information-search": False,
         "summarization": False,
@@ -173,7 +226,7 @@ else:
 
 # Tool factory function for creating student assistant tools
 # This allows tools to be imported and tested independently
-def create_student_tools(llama_stack_client: LlamaStackClient, vector_store_id: str):
+def create_student_tools(knowledge_base: KnowledgeBase):
     """
     Factory function to create student assistant tools.
 
@@ -181,8 +234,7 @@ def create_student_tools(llama_stack_client: LlamaStackClient, vector_store_id: 
     It ensures a single source of truth for tool implementations.
 
     Args:
-        llama_stack_client: LlamaStackClient instance for vector search
-        vector_store_id: ID of the vector store to search
+        knowledge_base: KnowledgeBase to search (embedding model + Milvus collection)
 
     Returns:
         List of LangChain tools (search_knowledge_base, find_professors_by_expertise)
@@ -215,20 +267,10 @@ def create_student_tools(llama_stack_client: LlamaStackClient, vector_store_id: 
     def search_knowledge_base(query: str) -> str:
         """Search through documents to find information. Use this when the user asks about concepts, definitions, or topics."""
         try:
-            results = llama_stack_client.vector_stores.search(
-                vector_store_id=vector_store_id,
-                query=query,
-                max_num_results=3,
-                search_mode="vector",
-                ranking_options={"score_threshold": 0.0}
-            )
-            if not results.data:
+            chunks = knowledge_base.search(query, limit=3)
+            if not chunks:
                 return "No relevant information found in the knowledge base."
-            formatted_results = []
-            for i, result in enumerate(results.data, 1):
-                content = result.content[0].text if hasattr(result, 'content') else str(result)
-                formatted_results.append(f"Result {i}: {content}")
-            return "\n\n".join(formatted_results)
+            return "\n\n".join(f"Result {i}: {chunk}" for i, chunk in enumerate(chunks, 1))
         except Exception as e:
             return f"Error searching knowledge base: {str(e)}"
 
@@ -258,10 +300,8 @@ def create_student_tools(llama_stack_client: LlamaStackClient, vector_store_id: 
 agent = None
 if FEATURE_FLAGS.get("student-assistant", False):
     from datetime import datetime
-    vector_store_id = config["student-assistant"].get("vector_db_id", "latest")
-
     # Create tools using factory function
-    student_tools = create_student_tools(get_llama_client("student-assistant"), vector_store_id)
+    student_tools = create_student_tools(get_knowledge_base("student-assistant"))
 
     tools = student_tools + [
         {
@@ -739,16 +779,7 @@ async def information_search(request: PromptRequest, raw_request: Request):
 
     @mlflow.trace(span_type="RETRIEVER")
     def retrieve_chunks(query: str) -> list[str]:
-        results = get_llama_client("information-search").vector_stores.search(
-            vector_store_id=vector_db_id,
-            query=query,
-            max_num_results=5,
-            search_mode="vector"
-        )
-        return [
-            result.content[0].text if hasattr(result, 'content') else str(result)
-            for result in results.data
-        ]
+        return get_knowledge_base("information-search").search(query, limit=5)
 
     def worker(query: str, session_id: str):
         with mlflow.start_span(name=query, span_type="CHAIN") as span:
@@ -757,7 +788,6 @@ async def information_search(request: PromptRequest, raw_request: Request):
             span.set_inputs(query)
 
             print(f"Searching in collection {vector_db_id}")
-            print(f"Existing collections: {get_llama_client('information-search').vector_stores.list()}")
             print(f"query: {query}")
 
             chunks = retrieve_chunks(query)

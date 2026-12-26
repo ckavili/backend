@@ -1,6 +1,6 @@
 # canopy-be
 
-FastAPI backend service that uses Llamastack to interact with language models.
+FastAPI backend service for Canopy. It calls the language models served in OpenShift AI and, for RAG, searches documents stored in Milvus.
 
 ## Local Development
 

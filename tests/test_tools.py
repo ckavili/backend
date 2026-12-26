@@ -16,7 +16,6 @@ Run specific test:
 import pytest
 import os
 import yaml
-from llama_stack_client import LlamaStackClient
 from mcp import ClientSession
 from mcp.client.sse import sse_client
 
@@ -49,15 +48,16 @@ def config():
 
 
 @pytest.fixture(scope="session")
-def llama_client(config):
-    """Create LlamaStackClient for tests."""
-    return LlamaStackClient(base_url=config["LLAMA_STACK_URL"])
-
-
-@pytest.fixture(scope="session")
-def vector_store_id(config):
-    """Get vector store ID from config."""
-    return config["student-assistant"].get("vector_db_id", "latest")
+def knowledge_base(config):
+    """Create the KnowledgeBase (embedding model + Milvus collection) for tests."""
+    from app.main import KnowledgeBase, DEFAULT_EMBEDDING_ENDPOINT, DEFAULT_EMBEDDING_MODEL
+    assistant = config["student-assistant"]
+    return KnowledgeBase(
+        milvus_uri=assistant["milvus_uri"],
+        collection=assistant.get("vector_db_id", "latest"),
+        embedding_endpoint=assistant.get("embedding_endpoint", DEFAULT_EMBEDDING_ENDPOINT),
+        embedding_model=assistant.get("embedding_model", DEFAULT_EMBEDDING_MODEL),
+    )
 
 
 @pytest.fixture(scope="session")
@@ -73,9 +73,9 @@ def mcp_calendar_url(config):
 # Tool Tests - LangChain Tools
 # ============================================================================
 
-def test_search_knowledge_base(llama_client, vector_store_id):
+def test_search_knowledge_base(knowledge_base):
     """
-    Test that search_knowledge_base retrieves content from the vector store.
+    Test that search_knowledge_base retrieves content from the Milvus collection.
 
     This test validates:
     - Tool can be invoked successfully
@@ -84,7 +84,7 @@ def test_search_knowledge_base(llama_client, vector_store_id):
     from app.main import create_student_tools
 
     # Create tools using the factory function
-    tools = create_student_tools(llama_client, vector_store_id)
+    tools = create_student_tools(knowledge_base)
     search_tool = tools[0]  # First tool is search_knowledge_base
 
     # Test: Search with a generic query
@@ -93,7 +93,7 @@ def test_search_knowledge_base(llama_client, vector_store_id):
     # Assertions - the tool should work regardless of whether data exists
     assert len(result) > 0, "Search should return a response"
 
-def test_find_professors_by_expertise(llama_client, vector_store_id):
+def test_find_professors_by_expertise(knowledge_base):
     """
     Test that find_professors_by_expertise returns correct professor matches.
 
@@ -105,7 +105,7 @@ def test_find_professors_by_expertise(llama_client, vector_store_id):
     from app.main import create_student_tools
 
     # Create tools using the factory function
-    tools = create_student_tools(llama_client, vector_store_id)
+    tools = create_student_tools(knowledge_base)
     professor_tool = tools[1]  # Second tool is find_professors_by_expertise
 
     # Test: Find professors with Machine Learning expertise

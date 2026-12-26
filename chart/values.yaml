@@ -18,11 +18,14 @@ socratic-tutor:
 
 information-search:
   enabled: false
-  endpoint: "http://llama-stack-service:8321/v1"
+  endpoint: "https://llama-32-kserve-workload-svc.ai501.svc.cluster.local:8000/v1"
   model: llama32
   temperature: 0.7
   max_tokens: 4096
+  milvus_uri: "http://milvus-test:19530"
   vector_db_id: latest
+  embedding_endpoint: "https://all-minilm-l6-v2-kserve-workload-svc.ai501.svc.cluster.local:8000/v1"
+  embedding_model: all-minilm-l6-v2
   mlflow_prompt: information-search
 
 student-assistant:
