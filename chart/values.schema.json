@@ -249,6 +249,15 @@
         "mcp_calendar_url": {
           "type": "string",
           "description": "URL for the MCP calendar server"
+        },
+        "mcp_url": {
+          "type": "string",
+          "description": "MCP Gateway URL (Streamable HTTP, e.g. http://mcp-gateway-data-science-gateway-class.<ns>.svc.cluster.local:8080/mcp). Takes precedence over mcp_calendar_url"
+        },
+        "mcp_transport": {
+          "type": "string",
+          "enum": ["sse", "streamable_http"],
+          "description": "MCP transport; inferred from the URL when omitted (/sse = sse, otherwise streamable_http)"
         }
       },
       "required": ["enabled"],

@@ -18,6 +18,8 @@ import os
 import yaml
 from mcp import ClientSession
 from mcp.client.sse import sse_client
+from mcp.client.streamable_http import streamablehttp_client
+from contextlib import asynccontextmanager
 
 
 # ============================================================================
@@ -58,6 +60,17 @@ def knowledge_base(config):
         embedding_endpoint=assistant.get("embedding_endpoint", DEFAULT_EMBEDDING_ENDPOINT),
         embedding_model=assistant.get("embedding_model", DEFAULT_EMBEDDING_MODEL),
     )
+
+
+@asynccontextmanager
+async def mcp_streams(url):
+    """Open (read, write) streams to an MCP server: SSE for /sse URLs, Streamable HTTP otherwise."""
+    if url.rstrip("/").endswith("/sse"):
+        async with sse_client(url) as streams:
+            yield streams
+    else:
+        async with streamablehttp_client(url) as (read, write, _):
+            yield read, write
 
 
 @pytest.fixture(scope="session")
@@ -134,7 +147,7 @@ async def test_mcp_calendar_list_tools(mcp_calendar_url):
     - Server exposes the expected calendar management tools
     - Tool listing works correctly via SSE transport
     """
-    async with sse_client(mcp_calendar_url) as streams:
+    async with mcp_streams(mcp_calendar_url) as streams:
         async with ClientSession(*streams) as session:
             # Initialize the session
             await session.initialize()
@@ -163,7 +176,7 @@ async def test_mcp_calendar_list_events(mcp_calendar_url):
     - Tool returns structured response with content
     - Calendar event listing functionality works
     """
-    async with sse_client(mcp_calendar_url) as streams:
+    async with mcp_streams(mcp_calendar_url) as streams:
         async with ClientSession(*streams) as session:
             await session.initialize()
 

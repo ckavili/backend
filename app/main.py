@@ -314,11 +314,14 @@ def get_student_agent():
             from langchain_mcp_adapters.client import MultiServerMCPClient
 
             assistant_config = config["student-assistant"]
+            # mcp_url: an MCP Gateway (or any Streamable HTTP MCP server) federating several servers.
+            # mcp_calendar_url: the calendar MCP server directly (SSE on /sse).
+            mcp_url = assistant_config.get("mcp_url") or assistant_config.get(
+                "mcp_calendar_url", "http://canopy-mcp-calendar-mcp-server:8080/sse")
+            mcp_transport = assistant_config.get("mcp_transport") or (
+                "sse" if mcp_url.rstrip("/").endswith("/sse") else "streamable_http")
             mcp_client = MultiServerMCPClient({
-                "canopy-calendar": {
-                    "url": assistant_config.get("mcp_calendar_url", "http://canopy-mcp-calendar-mcp-server:8080/sse"),
-                    "transport": "sse",
-                },
+                "canopy-tools": {"url": mcp_url, "transport": mcp_transport},
             })
             mcp_tools = asyncio.run(mcp_client.get_tools())
 
@@ -333,9 +336,12 @@ def get_student_agent():
             prompt_template = get_mlflow_prompt("student-assistant")
             formatted_prompt = eval(f'f"""{prompt_template}"""')
 
+            tools = create_student_tools(get_knowledge_base("student-assistant")) + mcp_tools
+            # Llama 3.2's chat template only accepts one tool call per assistant turn,
+            # so ask the model server for at most one tool call at a time.
             _student_agent = create_react_agent(
-                llm,
-                create_student_tools(get_knowledge_base("student-assistant")) + mcp_tools,
+                llm.bind_tools(tools, parallel_tool_calls=False),
+                tools,
                 prompt=formatted_prompt,
                 checkpointer=MemorySaver(),
             )
