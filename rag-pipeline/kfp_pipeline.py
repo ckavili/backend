@@ -266,7 +266,7 @@ def batch_docling_processing_component(
     api_address = docling_config["docling_service"]
     timeout = docling_config["processing_timeout"]
 
-    print(f"Docling Service: {api_address}/v1alpha/convert/file")
+    print(f"Docling Service: {api_address}/v1/convert/file")
     print(f"Processing {file_count} documents")
     print(f"Timeout configured: {timeout} seconds per document")
     print(f"Total estimated time: ~{file_count * 2} minutes")
@@ -304,7 +304,7 @@ def batch_docling_processing_component(
             continue
 
         try:
-            # ---- begin patched upload logic for v1alpha/convert/file ----
+            # ---- upload to Docling (/v1/convert/file) ----
             import json, unicodedata, re
 
             # Derive a safe ASCII filename if we have one; else fall back
@@ -357,7 +357,7 @@ def batch_docling_processing_component(
             for attempt in attempts:
                 print(f"    -> {attempt['desc']}")
                 response = requests.post(
-                    f"{api_address}/v1alpha/convert/file",
+                    f"{api_address}/v1/convert/file",
                     files=files,
                     data=attempt["data"],
                     timeout=timeout,
@@ -992,7 +992,7 @@ if __name__ == '__main__':
         "embedding_dimension": 384,
         "embedding_endpoint": "https://all-minilm-l6-v2-kserve-workload-svc.ai501.svc.cluster.local:8000/v1",
         "chunk_size_tokens": 512,
-        "docling_service": "http://docling-v0-7-0-predictor.ai501.svc.cluster.local:5001",
+        "docling_service": "http://docling.ai501.svc.cluster.local:5001",
         "processing_timeout": 180,
         "milvus_uri": "http://milvus-test:19530",       # We will update these values later
         "prod_milvus_uri": "http://milvus-prod:19530",  # We will update these values later
