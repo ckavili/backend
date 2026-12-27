@@ -34,7 +34,7 @@ HTTPXClientInstrumentor().instrument()
 app.mount("/metrics", make_asgi_app())
 
 # MLflow prompt registry configuration
-MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "https://mlflow.redhat-ods-applications.svc.cluster.local:8443")
+MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "https://mlflow.redhat-ods-applications.svc.cluster.local:8443/mlflow")
 if not os.getenv("MLFLOW_TRACKING_AUTH"):
     os.environ["MLFLOW_TRACKING_AUTH"] = "kubernetes"
 if not os.getenv("MLFLOW_TRACKING_INSECURE_TLS"):

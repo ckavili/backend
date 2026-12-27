@@ -40,7 +40,7 @@ Each feature declares its own `endpoint` — the OpenAI-compatible URL of the mo
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `MLFLOW_TRACKING_URI` | MLflow tracking server URI | `https://mlflow.redhat-ods-applications.svc.cluster.local:8443` |
+| `MLFLOW_TRACKING_URI` | MLflow tracking server URI | `https://mlflow.redhat-ods-applications.svc.cluster.local:8443/mlflow` |
 
 ### Summarize
 
