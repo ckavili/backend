@@ -70,15 +70,18 @@ Each feature declares its own `endpoint` — the OpenAI-compatible URL of the mo
 | `information-search.embedding_model` | Embedding model name | `all-minilm-l6-v2` |
 | `information-search.mlflow_prompt` | MLflow prompt registry name | `information-search` |
 
-### Shields
+### Guardrails
+
+When enabled, the summarization chat (`/summarization/chat`) goes through NeMo Guardrails' OpenAI-compatible
+endpoint: NeMo runs the input rails, calls the model, and runs the output rails. (This block used to be called
+`shields`; the old name is still accepted.)
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `shields.enabled` | Enable input/output moderation | `false` |
-| `shields.endpoint` | NeMo Guardrails endpoint URL | `http://canopy-guardrails/v1` |
-| `shields.input_shields` | Shield names for input moderation | `[]` |
-| `shields.output_shields` | Shield names for output moderation | `[]` |
-| `shields.check_interval` | Interval for shield checks | `50` |
+| `guardrails.enabled` | Route the summarization chat through NeMo Guardrails | `false` |
+| `guardrails.endpoint` | NeMo Guardrails endpoint URL | `http://canopy-guardrails/v1` |
+| `guardrails.model` | Model name sent to NeMo; must match the model NeMo calls (its `llm.model`) | `llama32` |
+| `guardrails.config` | NeMo guardrails configuration name | `canopy-guardrails` |
 
 ### Student Assistant
 

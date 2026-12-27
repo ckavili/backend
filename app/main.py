@@ -171,6 +171,11 @@ config_path = os.getenv("CANOPY_CONFIG_PATH", "/canopy/canopy-config.yaml")
 if os.path.exists(config_path):
     with open(config_path, 'r') as f:
         config = yaml.safe_load(f)
+    # The guardrails block used to be called "shields" (Llama Stack's term). Keep old configs working,
+    # also when the chart's default (disabled) guardrails block is present next to an enabled shields block.
+    legacy = config.get("shields") or {}
+    if legacy.get("enabled") and not (config.get("guardrails") or {}).get("enabled"):
+        config["guardrails"] = {**(config.get("guardrails") or {}), **legacy}
 
     _openai_clients = {}
     def get_openai_client(feature):
@@ -199,14 +204,12 @@ if os.path.exists(config_path):
         "information-search": "information-search" in config and config["information-search"]["enabled"] == True,
         "summarization": "summarization" in config and config["summarization"]["enabled"] == True,
         "student-assistant": "student-assistant" in config and config["student-assistant"]["enabled"] == True,
-        "shields": "shields" in config and config["shields"]["enabled"] == True,
+        "guardrails": "guardrails" in config and config["guardrails"]["enabled"] == True,
         "feedback": "feedback" in config and config["feedback"]["enabled"] == True,
         "ab_testing": "ab_testing" in config and config["ab_testing"]["enabled"] == True,
         "socratic-tutor": "socratic-tutor" in config and config["socratic-tutor"]["enabled"] == True,
     }
 
-    # Shields configuration
-    SHIELDS_CONFIG = {}
 else:
     # Fallback for testing - config will be loaded by tests
     config = None
@@ -216,12 +219,11 @@ else:
         "information-search": False,
         "summarization": False,
         "student-assistant": False,
-        "shields": False,
+        "guardrails": False,
         "feedback": False,
         "ab_testing": False,
         "socratic-tutor": False,
     }
-    SHIELDS_CONFIG = {}
 
 # Tool factory function for creating student assistant tools
 # This allows tools to be imported and tested independently
@@ -596,11 +598,11 @@ async def summarization_chat(request: ChatRequest, raw_request: Request):
 
     q = queue.Queue()
 
-    shields_full_messages = [{"role": "system", "content": sys_prompt}] + messages
+    guardrails_full_messages = [{"role": "system", "content": sys_prompt}] + messages
     trace_id_holder = []
 
     @mlflow.trace
-    def worker_with_shields(messages: list[dict], session_id: str):
+    def worker_with_guardrails(messages: list[dict], session_id: str):
         trace_id = mlflow.get_active_trace_id()
         if trace_id:
             trace_id_holder.append(trace_id)
@@ -611,13 +613,13 @@ async def summarization_chat(request: ChatRequest, raw_request: Request):
         # When a rail fires, NeMo returns its refusal message as normal content.
         full_response = ""
         try:
-            response = get_openai_client("shields").chat.completions.create(
-                model=config["shields"]["model"],
+            response = get_openai_client("guardrails").chat.completions.create(
+                model=config["guardrails"]["model"],
                 messages=messages,
                 max_tokens=max_tokens,
                 temperature=temperature,
                 stream=True,
-                extra_body={"guardrails": {"config_id": config["shields"]["config"]}},
+                extra_body={"guardrails": {"config_id": config["guardrails"]["config"]}},
             )
             for chunk in response:
                 if hasattr(chunk, "choices") and chunk.choices:
@@ -636,15 +638,15 @@ async def summarization_chat(request: ChatRequest, raw_request: Request):
     mlflow.set_experiment("summarization")
 
     @mlflow.trace
-    def worker_without_shields(messages: list[dict], session_id: str):
-        """Use direct inference API when shields are disabled."""
+    def worker_without_guardrails(messages: list[dict], session_id: str):
+        """Call the model directly when guardrails are disabled."""
         mlflow.update_current_trace(
             metadata={"mlflow.trace.session": session_id},
         )
         trace_id = mlflow.get_active_trace_id()
         if trace_id:
             trace_id_holder.append(trace_id)
-        print(f"sending chat request to model {model} without shields (Inference API)")
+        print(f"sending chat request to model {model} without guardrails")
         full_response = ""
         try:
             response = get_openai_client("summarization").chat.completions.create(
@@ -664,24 +666,24 @@ async def summarization_chat(request: ChatRequest, raw_request: Request):
             q.put(f"data: {json.dumps({'error': str(e)})}\n\n")
         return full_response
 
-    def run_without_shields():
-        worker_without_shields(full_messages, session_id)
+    def run_without_guardrails():
+        worker_without_guardrails(full_messages, session_id)
         if trace_id_holder:
             q.put(f"data: {json.dumps({'type': 'trace_id', 'trace_id': trace_id_holder[0]})}\n\n")
         q.put(None)
 
-    def run_with_shields():
-        worker_with_shields(shields_full_messages, session_id)
+    def run_with_guardrails():
+        worker_with_guardrails(guardrails_full_messages, session_id)
         if trace_id_holder:
             q.put(f"data: {json.dumps({'type': 'trace_id', 'trace_id': trace_id_holder[0]})}\n\n")
         q.put(None)
 
-    # Choose worker based on shields feature flag
-    if FEATURE_FLAGS.get("shields", False):
-        threading.Thread(target=run_with_shields).start()
+    # Choose worker based on the guardrails feature flag
+    if FEATURE_FLAGS.get("guardrails", False):
+        threading.Thread(target=run_with_guardrails).start()
     else:
         full_messages = [{"role": "system", "content": sys_prompt}] + messages
-        threading.Thread(target=run_without_shields).start()
+        threading.Thread(target=run_without_guardrails).start()
 
     async def streamer():
         while True:

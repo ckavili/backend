@@ -39,7 +39,7 @@ student-assistant:
   # mcp_url: "http://mcp-gateway-data-science-gateway-class.<namespace>.svc.cluster.local:8080/mcp"
   mlflow_prompt: student-assistant
 
-shields:
+guardrails:
   enabled: false
   endpoint: "http://canopy-guardrails/v1"
   model: llama32

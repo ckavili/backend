@@ -160,9 +160,9 @@
       },
       "additionalProperties": false
     },
-    "shields": {
+    "guardrails": {
       "type": "object",
-      "description": "NeMo Guardrails configuration — when enabled, all requests go through the NeMo Guardrails OpenAI-compatible endpoint",
+      "description": "NeMo Guardrails — when enabled, the summarization chat goes through NeMo's OpenAI-compatible endpoint (input and output rails), and NeMo calls the model",
       "properties": {
         "enabled": {
           "type": "boolean",
@@ -178,10 +178,14 @@
         },
         "model": {
           "type": "string",
-          "description": "Model name to use when routing requests through NeMo Guardrails"
+          "description": "Model name sent to NeMo; must match the model NeMo is configured to call (its llm.model)"
         }
       },
       "additionalProperties": false
+    },
+    "shields": {
+      "$ref": "#/properties/guardrails",
+      "description": "Deprecated: old name of `guardrails` (from the Llama Stack days). Still accepted."
     },
     "student-assistant": {
       "type": "object",
