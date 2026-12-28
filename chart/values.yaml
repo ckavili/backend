@@ -50,3 +50,9 @@ feedback:
 
 ab_testing:
   enabled: false
+
+# Models-as-a-Service: the Secret holding your API key (sk-oai-...). Leave secretName empty for
+# in-cluster model endpoints, which need no key.
+modelApiKey:
+  secretName: ""
+  key: api_key

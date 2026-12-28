@@ -34,6 +34,30 @@ HTTPXClientInstrumentor().instrument()
 app.mount("/metrics", make_asgi_app())
 
 # MLflow prompt registry configuration
+def _build_ca_bundle():
+    """Trust the public CAs (certifi) AND an extra CA, e.g. the OpenShift service CA.
+
+    In-cluster model endpoints use service-CA certificates; Models-as-a-Service is reached through the
+    cluster's public route (https://maas.<apps-domain>). SSL_CERT_FILE can only point at one file, so
+    write both into one bundle before any HTTP client is created.
+    """
+    extra = os.getenv("EXTRA_CA_FILE")
+    if not extra or not os.path.exists(extra):
+        return
+    import certifi
+    bundle = "/tmp/ca-bundle.pem"
+    with open(bundle, "w") as out, open(certifi.where()) as public, open(extra) as service_ca:
+        out.write(public.read() + "\n" + service_ca.read())
+    os.environ["SSL_CERT_FILE"] = bundle
+    os.environ["REQUESTS_CA_BUNDLE"] = bundle
+
+
+_build_ca_bundle()
+
+# API key for the model endpoints. In-cluster vLLM needs none; Models-as-a-Service (MaaS) needs the
+# sk-oai-... key a user created in the OpenShift AI dashboard. The chart injects it from a Secret.
+MODEL_API_KEY = os.getenv("MODEL_API_KEY") or "no-key-required"
+
 MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "https://mlflow.redhat-ods-applications.svc.cluster.local:8443/mlflow")
 if not os.getenv("MLFLOW_TRACKING_AUTH"):
     os.environ["MLFLOW_TRACKING_AUTH"] = "kubernetes"
@@ -182,7 +206,7 @@ if os.path.exists(config_path):
         endpoint = config[feature]["endpoint"]
         if endpoint not in _openai_clients:
             base_url = endpoint if endpoint.endswith('/') else endpoint + '/'
-            _openai_clients[endpoint] = OpenAI(base_url=base_url, api_key="no-key-required")
+            _openai_clients[endpoint] = OpenAI(base_url=base_url, api_key=MODEL_API_KEY)
         return _openai_clients[endpoint]
 
     def get_knowledge_base(feature):
@@ -330,7 +354,7 @@ def get_student_agent():
             llm = ChatOpenAI(
                 openai_api_base=assistant_config["endpoint"],
                 model=assistant_config["model"],
-                openai_api_key="not-needed",
+                openai_api_key=MODEL_API_KEY,
                 temperature=assistant_config.get("temperature", 0.1),
             )
 

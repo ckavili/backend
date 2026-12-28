@@ -42,7 +42,9 @@
           "description": "Enable or disable summarization functionality",
           "default": false
         },
-        "endpoint": { "$ref": "#/definitions/endpoint" },
+        "endpoint": {
+          "$ref": "#/definitions/endpoint"
+        },
         "model": {
           "type": "string",
           "description": "Model identifier to use for summarization",
@@ -63,21 +65,37 @@
         "mlflow_prompt": {
           "type": "string",
           "description": "MLflow prompt registry name for this feature",
-          "examples": ["summarization"]
+          "examples": [
+            "summarization"
+          ]
         },
         "mlflow_prompt_version": {
           "type": "string",
           "description": "MLflow prompt version for this feature (alias or number)",
           "default": "latest",
-          "examples": ["latest", "1", "2"]
+          "examples": [
+            "latest",
+            "1",
+            "2"
+          ]
         }
       },
-      "required": ["enabled"],
+      "required": [
+        "enabled"
+      ],
       "if": {
-        "properties": { "enabled": { "const": true } }
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
       },
       "then": {
-        "required": ["endpoint", "model", "mlflow_prompt"]
+        "required": [
+          "endpoint",
+          "model",
+          "mlflow_prompt"
+        ]
       },
       "additionalProperties": false
     },
@@ -90,7 +108,9 @@
           "description": "Enable or disable information search functionality",
           "default": false
         },
-        "endpoint": { "$ref": "#/definitions/endpoint" },
+        "endpoint": {
+          "$ref": "#/definitions/endpoint"
+        },
         "model": {
           "type": "string",
           "description": "Model identifier to use for information search",
@@ -111,13 +131,19 @@
         "mlflow_prompt": {
           "type": "string",
           "description": "MLflow prompt registry name for this feature",
-          "examples": ["information-search"]
+          "examples": [
+            "information-search"
+          ]
         },
         "mlflow_prompt_version": {
           "type": "string",
           "description": "MLflow prompt version for this feature (alias or number)",
           "default": "latest",
-          "examples": ["latest", "1", "2"]
+          "examples": [
+            "latest",
+            "1",
+            "2"
+          ]
         },
         "vector_db_id": {
           "type": "string",
@@ -132,12 +158,16 @@
         "milvus_uri": {
           "type": "string",
           "description": "URI of the Milvus vector database holding the documents",
-          "examples": ["http://milvus-test:19530"]
+          "examples": [
+            "http://milvus-test:19530"
+          ]
         },
         "embedding_endpoint": {
           "type": "string",
           "description": "OpenAI-compatible endpoint serving the embedding model (defaults to the shared all-minilm-l6-v2 in ai501)",
-          "examples": ["https://all-minilm-l6-v2-kserve-workload-svc.ai501.svc.cluster.local:8000/v1"]
+          "examples": [
+            "https://all-minilm-l6-v2-kserve-workload-svc.ai501.svc.cluster.local:8000/v1"
+          ]
         },
         "embedding_model": {
           "type": "string",
@@ -149,32 +179,45 @@
           "description": "Repository URL for the Helm chart"
         }
       },
-      "required": ["enabled"],
+      "required": [
+        "enabled"
+      ],
       "if": {
-        "properties": { "enabled": { "const": true } }
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
       },
       "then": {
-        "required": ["endpoint", "model", "mlflow_prompt",
-            "milvus_uri"
-          ]
+        "required": [
+          "endpoint",
+          "model",
+          "mlflow_prompt",
+          "milvus_uri"
+        ]
       },
       "additionalProperties": false
     },
     "guardrails": {
       "type": "object",
-      "description": "NeMo Guardrails — when enabled, the summarization chat goes through NeMo's OpenAI-compatible endpoint (input and output rails), and NeMo calls the model",
+      "description": "NeMo Guardrails \u2014 when enabled, the summarization chat goes through NeMo's OpenAI-compatible endpoint (input and output rails), and NeMo calls the model",
       "properties": {
         "enabled": {
           "type": "boolean",
           "description": "Enable or disable NeMo Guardrails",
           "default": false
         },
-        "endpoint": { "$ref": "#/definitions/endpoint" },
+        "endpoint": {
+          "$ref": "#/definitions/endpoint"
+        },
         "config": {
           "type": "string",
           "description": "NeMo Guardrails configuration name (maps to the config folder name in the NeMo server)",
           "default": "canopy-guardrails",
-          "examples": ["canopy-guardrails"]
+          "examples": [
+            "canopy-guardrails"
+          ]
         },
         "model": {
           "type": "string",
@@ -196,7 +239,9 @@
           "description": "Enable or disable student assistant functionality",
           "default": false
         },
-        "endpoint": { "$ref": "#/definitions/endpoint" },
+        "endpoint": {
+          "$ref": "#/definitions/endpoint"
+        },
         "model": {
           "type": "string",
           "description": "Model identifier to use for student assistant",
@@ -217,13 +262,19 @@
         "mlflow_prompt": {
           "type": "string",
           "description": "MLflow prompt registry name for this feature",
-          "examples": ["student-assistant"]
+          "examples": [
+            "student-assistant"
+          ]
         },
         "mlflow_prompt_version": {
           "type": "string",
           "description": "MLflow prompt version for this feature (alias or number)",
           "default": "latest",
-          "examples": ["latest", "1", "2"]
+          "examples": [
+            "latest",
+            "1",
+            "2"
+          ]
         },
         "vector_db_id": {
           "type": "string",
@@ -238,12 +289,16 @@
         "milvus_uri": {
           "type": "string",
           "description": "URI of the Milvus vector database holding the documents",
-          "examples": ["http://milvus-test:19530"]
+          "examples": [
+            "http://milvus-test:19530"
+          ]
         },
         "embedding_endpoint": {
           "type": "string",
           "description": "OpenAI-compatible endpoint serving the embedding model (defaults to the shared all-minilm-l6-v2 in ai501)",
-          "examples": ["https://all-minilm-l6-v2-kserve-workload-svc.ai501.svc.cluster.local:8000/v1"]
+          "examples": [
+            "https://all-minilm-l6-v2-kserve-workload-svc.ai501.svc.cluster.local:8000/v1"
+          ]
         },
         "embedding_model": {
           "type": "string",
@@ -260,16 +315,29 @@
         },
         "mcp_transport": {
           "type": "string",
-          "enum": ["sse", "streamable_http"],
+          "enum": [
+            "sse",
+            "streamable_http"
+          ],
           "description": "MCP transport; inferred from the URL when omitted (/sse = sse, otherwise streamable_http)"
         }
       },
-      "required": ["enabled"],
+      "required": [
+        "enabled"
+      ],
       "if": {
-        "properties": { "enabled": { "const": true } }
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
       },
       "then": {
-        "required": ["endpoint", "model", "mlflow_prompt"]
+        "required": [
+          "endpoint",
+          "model",
+          "mlflow_prompt"
+        ]
       },
       "additionalProperties": false
     },
@@ -282,7 +350,9 @@
           "description": "Enable or disable Socratic tutor functionality",
           "default": false
         },
-        "endpoint": { "$ref": "#/definitions/endpoint" },
+        "endpoint": {
+          "$ref": "#/definitions/endpoint"
+        },
         "model": {
           "type": "string",
           "description": "Model identifier to use for Socratic tutoring (fine-tuned model)",
@@ -303,21 +373,37 @@
         "mlflow_prompt": {
           "type": "string",
           "description": "MLflow prompt registry name for this feature",
-          "examples": ["socratic-tutor"]
+          "examples": [
+            "socratic-tutor"
+          ]
         },
         "mlflow_prompt_version": {
           "type": "string",
           "description": "MLflow prompt version for this feature (alias or number)",
           "default": "latest",
-          "examples": ["latest", "1", "2"]
+          "examples": [
+            "latest",
+            "1",
+            "2"
+          ]
         }
       },
-      "required": ["enabled"],
+      "required": [
+        "enabled"
+      ],
       "if": {
-        "properties": { "enabled": { "const": true } }
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
       },
       "then": {
-        "required": ["endpoint", "model", "mlflow_prompt"]
+        "required": [
+          "endpoint",
+          "model",
+          "mlflow_prompt"
+        ]
       },
       "additionalProperties": false
     },
@@ -345,12 +431,36 @@
         "mlflow_prompt_b_version": {
           "type": "string",
           "description": "MLflow prompt alias or version to use as the challenger (B) in A/B testing",
-          "examples": ["latest", "challenger", "2"]
+          "examples": [
+            "latest",
+            "challenger",
+            "2"
+          ]
         }
       },
       "additionalProperties": false
+    },
+    "modelApiKey": {
+      "type": "object",
+      "title": "Models-as-a-Service API key",
+      "description": "Secret with the API key (sk-oai-...) for Models-as-a-Service endpoints. Leave secretName empty for in-cluster endpoints.",
+      "additionalProperties": false,
+      "properties": {
+        "secretName": {
+          "type": "string",
+          "title": "Secret name",
+          "default": ""
+        },
+        "key": {
+          "type": "string",
+          "title": "Key in the Secret",
+          "default": "api_key"
+        }
+      }
     }
   },
-  "required": ["MLFLOW_TRACKING_URI"],
+  "required": [
+    "MLFLOW_TRACKING_URI"
+  ],
   "additionalProperties": false
 }

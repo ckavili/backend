@@ -21,7 +21,7 @@ spec:
       serviceAccountName: canopy-be
       containers:
         - name: canopy-backend
-          image: quay.io/rhoai-genaiops/canopy-be:0.35
+          image: quay.io/rhoai-genaiops/canopy-be:0.36
           ports:
             - containerPort: 8000
           env:
@@ -29,9 +29,19 @@ spec:
               value: "{{ .Values.MLFLOW_TRACKING_URI }}"
             - name: MLFLOW_TRACKING_INSECURE_TLS
               value: "true"
-            # Trust the OpenShift service CA for HTTPS calls to in-cluster model endpoints
-            - name: SSL_CERT_FILE
+            # Trust the public CAs plus the OpenShift service CA (in-cluster model endpoints)
+            - name: EXTRA_CA_FILE
               value: /etc/pki/service-ca/service-ca.crt
+            {{- with .Values.modelApiKey }}
+            {{- if .secretName }}
+            # Models-as-a-Service API key (sk-oai-...), used for every model endpoint
+            - name: MODEL_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .secretName }}
+                  key: {{ .key | default "api_key" }}
+            {{- end }}
+            {{- end }}
           volumeMounts:
             - mountPath: /canopy
               name: canopy-config

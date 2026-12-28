@@ -197,3 +197,21 @@ helm uninstall canopy-backend
 For issues and questions, please refer to the project documentation or open an issue in the project repository.
 
 Helm chart icon is from [here](https://www.deviantart.com/pratlegacy/art/Cute-Groot-Digital-Art-Vector-Icon-762435201)
+
+## Models-as-a-Service (MaaS)
+
+To call a model through OpenShift AI Models-as-a-Service, point a feature at the MaaS endpoint with the
+full model ID, and give the backend your API key through a Secret:
+
+```yaml
+modelApiKey:
+  secretName: canopy-maas-key   # Secret with your sk-oai-... key
+  key: api_key
+summarization:
+  enabled: true
+  endpoint: "https://maas.<apps-domain>/v1"
+  model: publishers/ai501/models/llama32   # MaaS model IDs are publishers/<namespace>/models/<name>
+```
+
+The key is sent to every model endpoint; in-cluster vLLM endpoints ignore it. The backend trusts the
+public CAs and the OpenShift service CA, so MaaS (public route) and in-cluster endpoints both work.
