@@ -78,7 +78,7 @@ def mcp_calendar_url(config):
     """Get MCP calendar server URL from config."""
     return config["student-assistant"].get(
         "mcp_calendar_url",
-        "http://canopy-mcp-calendar-mcp-server:8080/sse"
+        "http://canopy-calendar-mcp-server:8080/sse"
     )
 
 

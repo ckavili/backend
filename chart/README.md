@@ -93,7 +93,7 @@ endpoint: NeMo runs the input rails, calls the model, and runs the output rails.
 | `student-assistant.temperature` | Temperature for generation | `0.1` |
 | `student-assistant.vector_db_id` | Milvus collection (or alias) to search | `latest` |
 | `student-assistant.milvus_uri` | Milvus vector database URI | `information-search.milvus_uri` |
-| `student-assistant.mcp_calendar_url` | MCP calendar server URL | `http://canopy-mcp-calendar-mcp-server:8080/sse` |
+| `student-assistant.mcp_calendar_url` | MCP calendar server URL | `http://canopy-calendar-mcp-server:8080/sse` |
 | `student-assistant.mcp_url` | MCP Gateway URL (Streamable HTTP); takes precedence over `mcp_calendar_url` | - |
 | `student-assistant.mcp_transport` | `sse` or `streamable_http` (inferred from the URL when omitted) | - |
 | `student-assistant.mlflow_prompt` | MLflow prompt registry name | `student-assistant` |

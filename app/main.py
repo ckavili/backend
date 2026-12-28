@@ -319,7 +319,7 @@ def get_student_agent():
             # mcp_url: an MCP Gateway (or any Streamable HTTP MCP server) federating several servers.
             # mcp_calendar_url: the calendar MCP server directly (SSE on /sse).
             mcp_url = assistant_config.get("mcp_url") or assistant_config.get(
-                "mcp_calendar_url", "http://canopy-mcp-calendar-mcp-server:8080/sse")
+                "mcp_calendar_url", "http://canopy-calendar-mcp-server:8080/sse")
             mcp_transport = assistant_config.get("mcp_transport") or (
                 "sse" if mcp_url.rstrip("/").endswith("/sse") else "streamable_http")
             mcp_client = MultiServerMCPClient({
