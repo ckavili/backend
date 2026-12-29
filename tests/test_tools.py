@@ -16,9 +16,10 @@ Run specific test:
 import pytest
 import os
 import yaml
-from llama_stack_client import LlamaStackClient
 from mcp import ClientSession
 from mcp.client.sse import sse_client
+from mcp.client.streamable_http import streamablehttp_client
+from contextlib import asynccontextmanager
 
 
 # ============================================================================
@@ -49,15 +50,27 @@ def config():
 
 
 @pytest.fixture(scope="session")
-def llama_client(config):
-    """Create LlamaStackClient for tests."""
-    return LlamaStackClient(base_url=config["LLAMA_STACK_URL"])
+def knowledge_base(config):
+    """Create the KnowledgeBase (embedding model + Milvus collection) for tests."""
+    from app.main import KnowledgeBase, DEFAULT_EMBEDDING_ENDPOINT, DEFAULT_EMBEDDING_MODEL
+    assistant = config["student-assistant"]
+    return KnowledgeBase(
+        milvus_uri=assistant["milvus_uri"],
+        collection=assistant.get("vector_db_id", "latest"),
+        embedding_endpoint=assistant.get("embedding_endpoint", DEFAULT_EMBEDDING_ENDPOINT),
+        embedding_model=assistant.get("embedding_model", DEFAULT_EMBEDDING_MODEL),
+    )
 
 
-@pytest.fixture(scope="session")
-def vector_store_id(config):
-    """Get vector store ID from config."""
-    return config["student-assistant"].get("vector_db_id", "latest")
+@asynccontextmanager
+async def mcp_streams(url):
+    """Open (read, write) streams to an MCP server: SSE for /sse URLs, Streamable HTTP otherwise."""
+    if url.rstrip("/").endswith("/sse"):
+        async with sse_client(url) as streams:
+            yield streams
+    else:
+        async with streamablehttp_client(url) as (read, write, _):
+            yield read, write
 
 
 @pytest.fixture(scope="session")
@@ -65,7 +78,7 @@ def mcp_calendar_url(config):
     """Get MCP calendar server URL from config."""
     return config["student-assistant"].get(
         "mcp_calendar_url",
-        "http://canopy-mcp-calendar-mcp-server:8080/sse"
+        "http://canopy-calendar-mcp-server:8080/sse"
     )
 
 
@@ -73,9 +86,9 @@ def mcp_calendar_url(config):
 # Tool Tests - LangChain Tools
 # ============================================================================
 
-def test_search_knowledge_base(llama_client, vector_store_id):
+def test_search_knowledge_base(knowledge_base):
     """
-    Test that search_knowledge_base retrieves content from the vector store.
+    Test that search_knowledge_base retrieves content from the Milvus collection.
 
     This test validates:
     - Tool can be invoked successfully
@@ -84,7 +97,7 @@ def test_search_knowledge_base(llama_client, vector_store_id):
     from app.main import create_student_tools
 
     # Create tools using the factory function
-    tools = create_student_tools(llama_client, vector_store_id)
+    tools = create_student_tools(knowledge_base)
     search_tool = tools[0]  # First tool is search_knowledge_base
 
     # Test: Search with a generic query
@@ -93,7 +106,7 @@ def test_search_knowledge_base(llama_client, vector_store_id):
     # Assertions - the tool should work regardless of whether data exists
     assert len(result) > 0, "Search should return a response"
 
-def test_find_professors_by_expertise(llama_client, vector_store_id):
+def test_find_professors_by_expertise(knowledge_base):
     """
     Test that find_professors_by_expertise returns correct professor matches.
 
@@ -105,7 +118,7 @@ def test_find_professors_by_expertise(llama_client, vector_store_id):
     from app.main import create_student_tools
 
     # Create tools using the factory function
-    tools = create_student_tools(llama_client, vector_store_id)
+    tools = create_student_tools(knowledge_base)
     professor_tool = tools[1]  # Second tool is find_professors_by_expertise
 
     # Test: Find professors with Machine Learning expertise
@@ -134,7 +147,7 @@ async def test_mcp_calendar_list_tools(mcp_calendar_url):
     - Server exposes the expected calendar management tools
     - Tool listing works correctly via SSE transport
     """
-    async with sse_client(mcp_calendar_url) as streams:
+    async with mcp_streams(mcp_calendar_url) as streams:
         async with ClientSession(*streams) as session:
             # Initialize the session
             await session.initialize()
@@ -163,7 +176,7 @@ async def test_mcp_calendar_list_events(mcp_calendar_url):
     - Tool returns structured response with content
     - Calendar event listing functionality works
     """
-    async with sse_client(mcp_calendar_url) as streams:
+    async with mcp_streams(mcp_calendar_url) as streams:
         async with ClientSession(*streams) as session:
             await session.initialize()
 

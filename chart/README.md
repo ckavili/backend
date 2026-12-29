@@ -34,13 +34,13 @@ helm upgrade canopy-backend ./chart
 
 ## Configuration
 
-Each feature declares its own `endpoint` — the URL of the model server (e.g. vLLM) or LLaMA Stack instance it connects to. This allows different features to target different backends independently.
+Each feature declares its own `endpoint` — the OpenAI-compatible URL of the model server (e.g. vLLM) it connects to. This allows different features to target different backends independently.
 
 ### Global Parameters
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `MLFLOW_TRACKING_URI` | MLflow tracking server URI | `https://mlflow.redhat-ods-applications.svc.cluster.local:8443` |
+| `MLFLOW_TRACKING_URI` | MLflow tracking server URI | `https://mlflow.redhat-ods-applications.svc.cluster.local:8443/mlflow` |
 
 ### Summarize
 
@@ -60,33 +60,42 @@ Each feature declares its own `endpoint` — the URL of the model server (e.g. v
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `information-search.enabled` | Enable information search | `false` |
-| `information-search.endpoint` | LLaMA Stack endpoint URL | `http://llama-stack-service:8321/v1` |
+| `information-search.endpoint` | Model endpoint URL | `https://llama-32-kserve-workload-svc.ai501.svc.cluster.local:8000/v1` |
 | `information-search.model` | Model identifier | `llama32` |
 | `information-search.temperature` | Temperature for generation | `0.7` |
 | `information-search.max_tokens` | Max tokens for generation | `4096` |
-| `information-search.vector_db_id` | Vector database identifier | `latest` |
+| `information-search.milvus_uri` | Milvus vector database URI | `http://milvus-test:19530` |
+| `information-search.vector_db_id` | Milvus collection (or alias) to search | `latest` |
+| `information-search.embedding_endpoint` | Embedding model endpoint URL | `https://all-minilm-l6-v2-kserve-workload-svc.ai501.svc.cluster.local:8000/v1` |
+| `information-search.embedding_model` | Embedding model name | `all-minilm-l6-v2` |
 | `information-search.mlflow_prompt` | MLflow prompt registry name | `information-search` |
 
-### Shields
+### Guardrails
+
+When enabled, the summarization chat (`/summarization/chat`) goes through NeMo Guardrails' OpenAI-compatible
+endpoint: NeMo runs the input rails, calls the model, and runs the output rails. (This block used to be called
+`shields`; the old name is still accepted.)
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `shields.enabled` | Enable input/output moderation | `false` |
-| `shields.endpoint` | LLaMA Stack endpoint URL | `http://llama-stack-service:8321` |
-| `shields.input_shields` | Shield names for input moderation | `[]` |
-| `shields.output_shields` | Shield names for output moderation | `[]` |
-| `shields.check_interval` | Interval for shield checks | `50` |
+| `guardrails.enabled` | Route the summarization chat through NeMo Guardrails | `false` |
+| `guardrails.endpoint` | NeMo Guardrails endpoint URL | `http://canopy-guardrails/v1` |
+| `guardrails.model` | Model name sent to NeMo; must match the model NeMo calls (its `llm.model`) | `llama32` |
+| `guardrails.config` | NeMo guardrails configuration name | `canopy-guardrails` |
 
 ### Student Assistant
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `student-assistant.enabled` | Enable student assistant | `false` |
-| `student-assistant.endpoint` | LLaMA Stack endpoint URL | `http://llama-stack-service:8321/v1` |
+| `student-assistant.endpoint` | Model endpoint URL (needs tool calling) | `https://llama-32-kserve-workload-svc.ai501.svc.cluster.local:8000/v1` |
 | `student-assistant.model` | Model identifier | `llama32` |
 | `student-assistant.temperature` | Temperature for generation | `0.1` |
-| `student-assistant.vector_db_id` | Vector database identifier | `latest` |
-| `student-assistant.mcp_calendar_url` | MCP calendar server URL | `http://canopy-mcp-calendar-mcp-server:8080/sse` |
+| `student-assistant.vector_db_id` | Milvus collection (or alias) to search | `latest` |
+| `student-assistant.milvus_uri` | Milvus vector database URI | `information-search.milvus_uri` |
+| `student-assistant.mcp_calendar_url` | MCP calendar server URL | `http://canopy-calendar-mcp-server:8080/sse` |
+| `student-assistant.mcp_url` | MCP Gateway URL (Streamable HTTP); takes precedence over `mcp_calendar_url` | - |
+| `student-assistant.mcp_transport` | `sse` or `streamable_http` (inferred from the URL when omitted) | - |
 | `student-assistant.mlflow_prompt` | MLflow prompt registry name | `student-assistant` |
 
 ### Socratic Tutor
@@ -153,7 +162,7 @@ feedback:
   enabled: true
 ```
 
-### Adding Llama Stack features
+### Adding RAG (information search)
 
 ```yaml
 # custom-values.yaml
@@ -167,17 +176,11 @@ summarization:
 
 information-search:
   enabled: true
-  endpoint: "http://llama-stack-service:8321/v1"
+  endpoint: "https://llama-32-kserve-workload-svc.ai501.svc.cluster.local:8000/v1"
   model: llama32
+  milvus_uri: "http://milvus-test:19530"
   vector_db_id: latest
   mlflow_prompt: information-search
-
-student-assistant:
-  enabled: true
-  endpoint: "http://llama-stack-service:8321/v1"
-  model: llama32
-  vector_db_id: latest
-  mlflow_prompt: student-assistant
 
 feedback:
   enabled: true
@@ -194,3 +197,21 @@ helm uninstall canopy-backend
 For issues and questions, please refer to the project documentation or open an issue in the project repository.
 
 Helm chart icon is from [here](https://www.deviantart.com/pratlegacy/art/Cute-Groot-Digital-Art-Vector-Icon-762435201)
+
+## Models-as-a-Service (MaaS)
+
+To call a model through OpenShift AI Models-as-a-Service, point a feature at the MaaS endpoint with the
+full model ID, and give the backend your API key through a Secret:
+
+```yaml
+modelApiKey:
+  secretName: canopy-maas-key   # Secret with your sk-oai-... key
+  key: api_key
+summarization:
+  enabled: true
+  endpoint: "https://maas.<apps-domain>/v1"
+  model: publishers/ai501/models/llama32   # MaaS model IDs are publishers/<namespace>/models/<name>
+```
+
+The key is sent to every model endpoint; in-cluster vLLM endpoints ignore it. The backend trusts the
+public CAs and the OpenShift service CA, so MaaS (public route) and in-cluster endpoints both work.
