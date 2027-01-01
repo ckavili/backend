@@ -3,6 +3,21 @@ entries:
   canopy-backend:
   - apiVersion: v2
     appVersion: 1.0.0
+    created: "2027-01-01T16:25:23.553392539Z"
+    description: A Helm chart for Canopy FastAPI Backend
+    digest: 488492f196ffa9baee23b635832569f439b92a8e4a516b9818c03e295f4ce547
+    icon: https://images-wixmp-ed30a86b8c4ca887773594c2.wixmp.com/i/7987a60d-5266-4eb6-9adf-ea9f92b38af1/dclxmrl-0f31717b-ab84-4f85-b2fc-7364492d0ef9.png
+    maintainers:
+    - name: ckavili
+    - name: rhrolun
+    - name: rcarrata
+    name: canopy-backend
+    type: application
+    urls:
+    - https://github.com/ckavili/backend/releases/download/canopy-backend-0.1.7/canopy-backend-0.1.7.tgz
+    version: 0.1.7
+  - apiVersion: v2
+    appVersion: 1.0.0
     created: "2026-12-29T10:18:38.416042168Z"
     description: A Helm chart for Canopy FastAPI Backend
     digest: 07349c9730ffc548b615ffbdb2093c20ac83d29671d3a138ce844d5da6fb993c
@@ -361,4 +376,4 @@ entries:
     urls:
     - https://github.com/rhoai-genaiops/backend/releases/download/canopy-backend-0.0.1/canopy-backend-0.0.1.tgz
     version: 0.0.1
-generated: "2026-12-29T10:18:38.416419901Z"
+generated: "2027-01-01T16:25:23.553593785Z"
