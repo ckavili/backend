@@ -19,11 +19,28 @@ spec:
         configmap: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
       serviceAccountName: canopy-be
+      # Leave time for the preStop pause and for uvicorn to finish requests and send queued traces
+      terminationGracePeriodSeconds: 45
       containers:
         - name: canopy-backend
           image: quay.io/rhoai-genaiops/canopy-be:0.36
           ports:
             - containerPort: 8000
+          # Only send traffic once uvicorn answers. Without it, a new pod gets requests while it is
+          # still starting (Connection refused), e.g. when an eval run hits test during a config change.
+          readinessProbe:
+            httpGet:
+              path: /feature-flags
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 3
+          lifecycle:
+            # Keep serving for a few seconds while the pod is taken out of the Service, so in-flight
+            # requests finish and MLflow sends its queued traces before the pod stops.
+            preStop:
+              sleep:
+                seconds: 10
           env:
             - name: MLFLOW_TRACKING_URI
               value: "{{ .Values.MLFLOW_TRACKING_URI }}"
