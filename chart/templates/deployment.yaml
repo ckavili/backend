@@ -23,14 +23,14 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: canopy-backend
-          image: quay.io/rhoai-genaiops/canopy-be:0.36
+          image: quay.io/rhoai-genaiops/canopy-be:0.37
           ports:
             - containerPort: 8000
           # Only send traffic once uvicorn answers. Without it, a new pod gets requests while it is
           # still starting (Connection refused), e.g. when an eval run hits test during a config change.
           readinessProbe:
             httpGet:
-              path: /feature-flags
+              path: /health
               port: 8000
             initialDelaySeconds: 5
             periodSeconds: 5

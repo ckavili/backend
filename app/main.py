@@ -397,6 +397,11 @@ class ABFeedbackRequest(BaseModel):
     prompt_mapping: Dict[str, str]  # {"a": "prompt", "b": "prompt_b"}
     feature: str = "summarization"
 
+@app.get("/health")
+async def health() -> Dict[str, str]:
+    """Health check for the readiness probe: answers as soon as the server is up."""
+    return {"status": "ok"}
+
 @app.get("/feature-flags")
 async def get_feature_flags() -> Dict[str, Any]:
     """Get all feature flags configuration"""
